@@ -91,6 +91,13 @@ function createHarness({ documents, backendStatus = 200, backendData } = {}) {
         json: async () => backendData || { corrected: "Revised text", suggestions: [] },
       };
     }
+    if (url.endsWith("/api/ai/extract-context-files")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ context: "File: budget.csv\nCategory\tAmount\nRent\t1200" }),
+      };
+    }
     if (url.endsWith("/api/ai/format-document")) {
       return {
         ok: backendStatus < 400,
@@ -116,7 +123,9 @@ function createHarness({ documents, backendStatus = 200, backendData } = {}) {
     URL,
     console: { info() {}, warn() {}, error() {} },
     atob: (value) => Buffer.from(value, "base64").toString("binary"),
+    Blob,
     encodeURIComponent,
+    FormData,
     JSON,
     Promise,
     Error,
@@ -192,6 +201,34 @@ test("Docs analysis includes only selected Gmail context and source references",
     "https://docs.google.com/document/d/doc-1/edit",
     "https://mail.google.com/mail/#all/message-1",
   ]);
+});
+
+test("Docs analysis uploads selected local files only for the requested preview", async () => {
+  const harness = createHarness({
+    documents: [documentSnapshot("rev-1", "Original document\n")],
+  });
+  const fileBytes = Buffer.from("Category,Amount\nRent,1200");
+  const result = await harness.send({
+    type: "ANALYZE_GOOGLE_DOC",
+    documentId: "doc-1",
+    instruction: "Use the budget details",
+    contextFiles: [{
+      name: "budget.csv",
+      contentBase64: fileBytes.toString("base64"),
+    }],
+  });
+
+  assert.equal(result.ok, true, result.error);
+  const extractionIndex = harness.requests.findIndex(({ url }) => url.endsWith("/api/ai/extract-context-files"));
+  const analysisIndex = harness.requests.findIndex(({ url }) => url.endsWith("/api/ai/analyze-text"));
+  assert.ok(extractionIndex >= 0);
+  assert.ok(analysisIndex > extractionIndex);
+  const uploaded = harness.requests[extractionIndex].options.body.get("files");
+  assert.equal(uploaded.name, "budget.csv");
+  assert.deepEqual(Buffer.from(await uploaded.arrayBuffer()), fileBytes);
+  const request = JSON.parse(harness.requests[analysisIndex].options.body);
+  assert.match(request.context, /File: budget\.csv/);
+  assert.match(request.context, /Rent\t1200/);
 });
 
 test("apply requires the preview revision and writes with a revision guard", async () => {

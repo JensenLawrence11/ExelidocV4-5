@@ -31,6 +31,10 @@ currently provides:
   is sent to the backend and Gemini only when you submit that request.
 - **Gmail drafts:** use selected email content as context and apply a reviewed
   draft to the open message. Exelidoc does not send the email.
+- **Local file context:** select CSV, TSV, text, Markdown, JSON, Excel, Word, or
+  PDF files to inform Gmail, Docs, or Sheets previews. Files are sent for text
+  extraction only when you request a preview; extracted text is then sent to
+  Gemini as context. Files are not imported directly into the app.
 - **Accounts and history:** email-verified signup, password login/reset,
   subscription management, account deletion, and shared question history.
   History shows the user's question and safe source references, not source text
@@ -261,6 +265,9 @@ event retention and notification recipients are managed in its dashboard.
 - Submitted text is sent to Gemini to fulfill the explicit user request.
   Provider and hosting logs/backups are controlled by their respective terms
   and settings; do not promise immediate deletion from those systems.
+- Selected local files are uploaded to Exelidoc for text extraction only when
+  you request a preview; extracted text is sent to Gemini as context. File
+  contents are not saved to Exelidoc history or extension storage.
 - `website/privacy.html` describes current behavior. `website/terms.html` is
   still a draft, and the support link is currently the project issue page.
   Replace it with a monitored customer-support contact and get qualified legal

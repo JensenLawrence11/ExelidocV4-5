@@ -18,12 +18,28 @@ from services.ai_service import (
     analyze_spreadsheet_range,
     generate_text,
 )
+from services.file_context_service import extract_context_files
 from services.history_service import save_conversation
-from services.user_service import log_ai_usage
+from services.user_service import has_access, log_ai_usage
 from services.monitoring_service import capture_exception
-from utils.auth_decorator import require_subscription
+from utils.auth_decorator import require_session, require_subscription
+from utils.rate_limit import RateLimit, rate_limited
 
 ai_bp = Blueprint("ai", __name__)
+
+
+@ai_bp.post("/extract-context-files")
+@rate_limited("extract-context-files", RateLimit("ip", 30, 60))
+@require_session
+def extract_context_files_route():
+    """Extract text from user-selected files for an explicitly requested AI preview."""
+    if not has_access(g.user):
+        return jsonify(error="Subscription not active"), 402
+    try:
+        context = extract_context_files(request.files.getlist("files"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(context=context)
 
 
 def _save_history(action):

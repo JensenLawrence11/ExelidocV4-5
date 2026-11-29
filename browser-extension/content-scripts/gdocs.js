@@ -56,6 +56,7 @@ function createExelidocPanel() {
       <textarea class="exelidoc-query" placeholder="e.g. write a section, rewrite this, make it more concise"></textarea>
       <div class="exelidoc-docs-note">Use Gmail emails as supporting context if helpful. Exelidoc will propose a full-document replacement for you to review.</div>
       <div class="exelidoc-gmail-source-picker-slot"></div>
+      <div class="exelidoc-file-context-picker-slot"></div>
       <button class="exelidoc-submit">Generate preview</button>
       <section class="exelidoc-docs-preview" hidden>
         <label for="exelidoc-docs-preview-text">Proposed full-document replacement</label>
@@ -77,6 +78,7 @@ function createExelidocPanel() {
       </div>
       <label for="exelidoc-docs-format-instruction">Describe any other formatting</label>
       <textarea id="exelidoc-docs-format-instruction" class="exelidoc-docs-format-instruction" maxlength="2000" placeholder="e.g. Make section headings dark blue and bold, and set them to Heading 1"></textarea>
+      <div class="exelidoc-file-context-picker-slot exelidoc-docs-format-file-slot"></div>
       <button class="exelidoc-docs-format-preview-button" type="button">Preview formatting</button>
       <section class="exelidoc-docs-format-preview" hidden>
         <pre class="exelidoc-docs-format-summary"></pre>
@@ -119,6 +121,12 @@ function createExelidocPanel() {
   const gmailSourcePicker = window.ExelidocGmailSourcePicker.mount(
     panel.querySelector(".exelidoc-gmail-source-picker-slot")
   );
+  const fileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector("#exelidoc-docs-edit-pane .exelidoc-file-context-picker-slot")
+  );
+  const formatFileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector(".exelidoc-docs-format-file-slot")
+  );
   let pendingPreview = null;
   let pendingFormatting = null;
   let previousText = null;
@@ -155,7 +163,7 @@ function createExelidocPanel() {
     });
   });
   formattingInstructionEl.addEventListener("input", clearFormattingPreview);
-  formattingPreviewButton.addEventListener("click", () => {
+  formattingPreviewButton.addEventListener("click", async () => {
     const documentId = getCurrentDocumentId();
     const quickOptions = formattingOptionButtons
       .filter((button) => button.getAttribute("aria-pressed") === "true")
@@ -173,8 +181,22 @@ function createExelidocPanel() {
     formattingPreviewButton.disabled = true;
     clearFormattingPreview();
     statusEl.textContent = "Preparing formatting preview...";
+    let contextFiles;
+    try {
+      contextFiles = instruction ? await formatFileContextPicker.getSelectedFiles() : [];
+    } catch (error) {
+      formattingPreviewButton.disabled = false;
+      statusEl.textContent = `Could not read selected files: ${error.message}`;
+      return;
+    }
     chrome.runtime.sendMessage(
-      { type: "PREVIEW_GOOGLE_DOC_FORMATTING", documentId, quickOptions, instruction },
+      {
+        type: "PREVIEW_GOOGLE_DOC_FORMATTING",
+        documentId,
+        quickOptions,
+        instruction,
+        contextFiles,
+      },
       (response) => {
         formattingPreviewButton.disabled = false;
         if (chrome.runtime.lastError || !response?.ok) {
@@ -191,7 +213,10 @@ function createExelidocPanel() {
         formattingSummaryEl.textContent = response.summary;
         formattingPreviewEl.hidden = false;
         formattingApplyButton.disabled = false;
-        statusEl.textContent = "Review the formatting preview. Your document has not been changed.";
+        const includedFiles = instruction ? formatFileContextPicker.getSelectedTitles() : [];
+        statusEl.textContent = includedFiles.length
+          ? `Review the formatting preview. Included files: ${includedFiles.join("; ")}. Your document has not been changed.`
+          : "Review the formatting preview. Your document has not been changed.";
       }
     );
   });
@@ -271,7 +296,7 @@ function createExelidocPanel() {
     dragState = null;
   });
 
-  submitEl.addEventListener("click", () => {
+  submitEl.addEventListener("click", async () => {
     const documentId = getCurrentDocumentId();
     const instruction = queryEl.value.trim();
     if (!documentId) {
@@ -288,6 +313,14 @@ function createExelidocPanel() {
     previewEl.hidden = true;
     pendingPreview = null;
     console.info("Exelidoc Docs: sending Docs API request", { documentId });
+    let contextFiles;
+    try {
+      contextFiles = await fileContextPicker.getSelectedFiles();
+    } catch (error) {
+      submitEl.disabled = false;
+      statusEl.textContent = `Could not read selected files: ${error.message}`;
+      return;
+    }
 
     chrome.runtime.sendMessage(
       {
@@ -295,6 +328,7 @@ function createExelidocPanel() {
         documentId,
         instruction,
         gmailSourceRefs: gmailSourcePicker.getSelectedRefs(),
+        contextFiles,
       },
       (response) => {
         submitEl.disabled = false;
@@ -327,8 +361,9 @@ function createExelidocPanel() {
         previewTextEl.value = response.correctedText;
         previewEl.hidden = false;
         const selectedTitles = gmailSourcePicker.getSelectedTitles();
-        statusEl.textContent = selectedTitles.length
-          ? `Review the proposed replacement. Included Gmail: ${selectedTitles.join("; ")}. Your document has not been changed.`
+        const includedSources = [...selectedTitles, ...fileContextPicker.getSelectedTitles()];
+        statusEl.textContent = includedSources.length
+          ? `Review the proposed replacement. Included sources: ${includedSources.join("; ")}. Your document has not been changed.`
           : "Review the proposed replacement. Your document has not been changed.";
       }
     );

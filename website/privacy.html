@@ -37,6 +37,7 @@
       <li>Account email, account identifier, password hash, session token, subscription status, and plan tier.</li>
       <li>Request counts and AI usage records used to operate accounts and enforce plan limits.</li>
       <li>Text and instructions you choose to submit from Google Docs, Gmail drafts, selected Gmail messages, Google Drive, Docs, Sheets, or Slides.</li>
+      <li>Contents of local CSV, TSV, text, Markdown, JSON, Excel, Word, or PDF files you choose to use as optional context for a preview.</li>
       <li>Your question and validated source links and Google source IDs for follow-ups. History does not retain source text or AI responses.</li>
       <li>Payment and billing information handled by Stripe. Exelidoc does not receive your full card number.</li>
       <li>Hashed, short-lived rate-limit keys for authentication abuse prevention. Raw email addresses, IP addresses, and reset tokens are not stored in the rate-limit table.</li>
@@ -45,6 +46,7 @@
     <h2>Google data and AI requests</h2>
     <p>After you connect Google, Exelidoc can read Gmail and Google Drive data, read and edit Google Docs and Sheets, and read Google Slides. Gmail inbox indexing runs locally in the extension every five minutes while the browser is running. The local index stores up to 20,000 body characters per message in the browser profile; it is not automatically sent to Exelidoc or Gemini.</p>
     <p>Searching connected Google sources happens when you ask. When you select source content and explicitly request an AI response, that content and your instruction are sent to the Exelidoc backend and Google Gemini to fulfill the request. Google Docs requests currently include the full plain-text document. Spreadsheet requests include the selected cell range. Exelidoc history stores your question and safe source references, not source text or Gemini's response. Gemini processes submitted content under Google's applicable terms and settings; Exelidoc cannot promise immediate deletion from a provider's or hosting service's logs or backups.</p>
+    <p>When you select local files as optional context, the files are uploaded to the Exelidoc backend for text extraction only after you request a preview. Supported formats are CSV, TSV, TXT, Markdown, JSON, XLSX, DOCX, and PDF. Extracted text is sent to Gemini with your request; the uploaded files and extracted text are not saved in Exelidoc history or browser extension storage. Files are limited to 4 MB each and 6 MB combined, with a maximum of three files. Scanned PDFs without selectable text and password-protected PDFs are not supported. Provider and hosting logs or backups may be retained under their respective terms and settings.</p>
     <p>Google data is used to provide the features you request, not for advertising or sale. Document and spreadsheet edits are previewed for your approval. Gmail drafts are not sent by Exelidoc; the extension only applies approved text to the open draft.</p>
 
     <h2>Browser storage</h2>

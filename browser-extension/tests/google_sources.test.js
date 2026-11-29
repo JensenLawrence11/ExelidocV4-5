@@ -161,6 +161,9 @@ function createHarness({ currentSheetValues = [["Quarter", "Forecast"], ["Q1", 1
     if (url.endsWith("/api/ai/generate-text")) {
       return jsonResponse({ generated: "This presentation is about the budget." });
     }
+    if (url.endsWith("/api/ai/extract-context-files")) {
+      return jsonResponse({ context: "File: source.txt\nQuarterly plan details" });
+    }
     if (url.endsWith("/api/ai/analyze-text")) {
       return jsonResponse({ corrected: "Draft based on the selected email." });
     }
@@ -199,8 +202,10 @@ function createHarness({ currentSheetValues = [["Quarter", "Forecast"], ["Q1", 1
     TextDecoder,
     Uint8Array,
     atob: (value) => Buffer.from(value, "base64").toString("binary"),
+    Blob,
     console: { info() {}, warn() {}, error() {} },
     encodeURIComponent,
+    FormData,
     JSON,
     Promise,
     Error,
@@ -344,6 +349,26 @@ test("Gmail draft analysis includes only explicitly selected email content", asy
   ]);
 });
 
+test("Gmail draft analysis includes a selected local file as context", async () => {
+  const harness = createHarness();
+  const response = await harness.send({
+    type: "ANALYZE_TEXT",
+    text: "Draft a reply",
+    instruction: "Use the attached notes",
+    contextFiles: [{
+      name: "source.txt",
+      contentBase64: Buffer.from("Quarterly plan details").toString("base64"),
+    }],
+  }, {
+    url: "https://mail.google.com/mail/u/0/#inbox",
+  });
+
+  assert.equal(response.ok, true, response.error);
+  const request = harness.requests.find(({ url }) => url.endsWith("/api/ai/analyze-text"));
+  assert.match(JSON.parse(request.options.body).context, /Quarterly plan details/);
+  assert.ok(harness.requests.some(({ url }) => url.endsWith("/api/ai/extract-context-files")));
+});
+
 test("Google Sheets preview includes only the selected Gmail messages as context", async () => {
   const harness = createHarness();
   const response = await harness.send({
@@ -374,6 +399,27 @@ test("Google Sheets preview includes only the selected Gmail messages as context
   ]);
 });
 
+test("Google Sheets workbook generation includes a selected local file as context", async () => {
+  const harness = createHarness();
+  const response = await harness.send({
+    type: "GENERATE_GOOGLE_SPREADSHEET",
+    spreadsheetId: "sheet-1",
+    destination: "newSpreadsheet",
+    instruction: "Build a workbook from my notes",
+    contextFiles: [{
+      name: "source.txt",
+      contentBase64: Buffer.from("Quarterly plan details").toString("base64"),
+    }],
+  }, {
+    url: "https://docs.google.com/spreadsheets/d/sheet-1/edit",
+  });
+
+  assert.equal(response.ok, true, response.error);
+  const request = harness.requests.find(({ url }) => url.endsWith("/api/ai/generate-spreadsheet"));
+  assert.match(JSON.parse(request.options.body).context, /Quarterly plan details/);
+  assert.ok(harness.requests.some(({ url }) => url.endsWith("/api/ai/extract-context-files")));
+});
+
 test("manifest schedules Gmail indexing and injects Exelidoc in Sheets and Slides", () => {
   assert.ok(fs.existsSync(path.join(__dirname, "..", "icons", "favicon.ico")));
   assert.ok(manifest.web_accessible_resources.some(({ resources, matches }) => (
@@ -389,10 +435,13 @@ test("manifest schedules Gmail indexing and injects Exelidoc in Sheets and Slide
   assert.ok(manifest.content_scripts.some(({ matches, js }) => (
     matches.includes("https://docs.google.com/spreadsheets/*")
     && js.includes("content-scripts/gsheets.js")
+    && js.indexOf("content-scripts/file-context-picker.js")
+      < js.indexOf("content-scripts/gsheets.js")
   )));
   assert.ok(manifest.content_scripts.some(({ matches, js }) => (
     matches.includes("https://docs.google.com/document/*")
     && js.includes("content-scripts/gmail-source-picker.js")
+    && js.includes("content-scripts/file-context-picker.js")
     && js.indexOf("content-scripts/gmail-source-picker.js")
       < js.indexOf("content-scripts/gdocs.js")
   )));
@@ -407,10 +456,12 @@ test("manifest schedules Gmail indexing and injects Exelidoc in Sheets and Slide
   assert.ok(manifest.content_scripts.some(({ matches, js }) => (
     matches.includes("https://mail.google.com/*")
     && js.includes("content-scripts/gmail-source-picker.js")
+    && js.includes("content-scripts/file-context-picker.js")
   )));
   assert.ok(manifest.content_scripts.some(({ matches, js }) => (
     matches.includes("https://docs.google.com/spreadsheets/*")
     && js.includes("content-scripts/gmail-source-picker.js")
+    && js.includes("content-scripts/file-context-picker.js")
   )));
 });
 

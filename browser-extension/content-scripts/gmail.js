@@ -3,6 +3,7 @@ let activeBox = null;
 let preEditSnapshot = null;
 let pendingPreview = null;
 let gmailSourcePicker = null;
+let gmailFileContextPicker = null;
 let gmailFinderPanel = null;
 let gmailFinderLauncher = null;
 const EXELIDOC_LOGO_URL = chrome.runtime.getURL("icons/favicon.ico");
@@ -218,6 +219,7 @@ function createExelidocPanel() {
     <div class="exelidoc-panel-header"><span class="exelidoc-brand"><img class="exelidoc-mark" src="${EXELIDOC_LOGO_URL}" alt="" />Exelidoc <span class="exelidoc-product-label">Gmail</span></span></div>
     <textarea class="exelidoc-query" placeholder="e.g. make this more formal, fix grammar, shorten it... or write a new email from scratch"></textarea>
     <div class="exelidoc-gmail-source-picker-slot"></div>
+    <div class="exelidoc-file-context-picker-slot"></div>
     <button class="exelidoc-submit">Ask</button>
     <section class="exelidoc-docs-preview" hidden>
       <label>Proposed email draft</label>
@@ -250,6 +252,9 @@ function createExelidocPanel() {
   const panelHeader = panel.querySelector(".exelidoc-panel-header");
   gmailSourcePicker = window.ExelidocGmailSourcePicker.mount(
     panel.querySelector(".exelidoc-gmail-source-picker-slot")
+  );
+  gmailFileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector(".exelidoc-file-context-picker-slot")
   );
   const history = window.ExelidocHistory
     ? window.ExelidocHistory.mount(panel)
@@ -287,7 +292,7 @@ function createExelidocPanel() {
     dragState = null;
   });
 
-  submitEl.addEventListener("click", () => {
+  submitEl.addEventListener("click", async () => {
     if (!activeBox) return;
     const instruction = queryEl.value.trim();
     const text = (activeBox.innerText || "").trim();
@@ -299,6 +304,14 @@ function createExelidocPanel() {
     submitEl.disabled = true;
     pendingPreview = null;
     previewEl.hidden = true;
+    let contextFiles;
+    try {
+      contextFiles = await gmailFileContextPicker.getSelectedFiles();
+    } catch (error) {
+      submitEl.disabled = false;
+      statusEl.textContent = `Could not read selected files: ${error.message}`;
+      return;
+    }
 
     chrome.runtime.sendMessage(
       {
@@ -306,6 +319,7 @@ function createExelidocPanel() {
         text,
         instruction,
         gmailSourceRefs: gmailSourcePicker.getSelectedRefs(),
+        contextFiles,
       },
       (response) => {
         submitEl.disabled = false;
@@ -341,8 +355,9 @@ function createExelidocPanel() {
         previewTextEl.value = corrected;
         previewEl.hidden = false;
         const selectedTitles = gmailSourcePicker.getSelectedTitles();
-        statusEl.textContent = selectedTitles.length
-          ? `Review the proposed draft. Included Gmail: ${selectedTitles.join("; ")}. Your email has not been changed.`
+        const includedSources = [...selectedTitles, ...gmailFileContextPicker.getSelectedTitles()];
+        statusEl.textContent = includedSources.length
+          ? `Review the proposed draft. Included sources: ${includedSources.join("; ")}. Your email has not been changed.`
           : "Review the proposed draft. Your email has not been changed.";
       }
     );
@@ -393,6 +408,7 @@ function createExelidocPanel() {
 function resetPanelState(panel) {
   panel.querySelector(".exelidoc-query").value = "";
   gmailSourcePicker?.clear();
+  gmailFileContextPicker?.clear();
   panel.querySelector(".exelidoc-status").textContent = "";
   panel.querySelector(".exelidoc-undo").hidden = true;
   panel.querySelector(".exelidoc-docs-preview").hidden = true;

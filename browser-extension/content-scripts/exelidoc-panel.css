@@ -102,6 +102,61 @@
   padding: 8px;
 }
 
+.exelidoc-file-context-picker {
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 8px;
+}
+
+.exelidoc-file-context-picker summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.exelidoc-file-context-label {
+  display: block;
+  margin-top: 8px;
+}
+
+.exelidoc-file-context-picker input[type="file"] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font: inherit;
+}
+
+.exelidoc-file-context-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.exelidoc-file-context-item button {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 1px solid #dadce0;
+  border-radius: 4px;
+  background: #fff;
+  color: #202124;
+  font: inherit;
+  cursor: pointer;
+}
+
+.exelidoc-file-context-status {
+  margin-top: 6px;
+}
+
+.exelidoc-file-context-note {
+  margin: 8px 0 0;
+  color: #5f6368;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .exelidoc-gmail-source-picker summary {
   cursor: pointer;
   font-weight: 600;

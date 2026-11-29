@@ -544,6 +544,65 @@ async function getSelectedGmailContext(sourceRefs) {
   return { context, sourceRefs: refs, sources };
 }
 
+async function getSelectedFileContext(files, sessionToken) {
+  if (files === undefined || files === null || (Array.isArray(files) && !files.length)) return "";
+  const allowedExtensions = new Set([
+    ".csv", ".tsv", ".txt", ".md", ".json", ".xlsx", ".docx", ".pdf",
+  ]);
+  if (!Array.isArray(files) || files.length > 3) {
+    throw new Error("Select no more than 3 supported files.");
+  }
+
+  const formData = new FormData();
+  let totalBytes = 0;
+  for (const file of files) {
+    if (
+      !file
+      || typeof file.name !== "string"
+      || file.name.length > 160
+      || typeof file.contentBase64 !== "string"
+      || !file.contentBase64
+      || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.contentBase64)
+      || file.contentBase64.length % 4 !== 0
+    ) {
+      throw new Error("A selected file could not be read. Remove it and try again.");
+    }
+    const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+    const byteLength = file.contentBase64.length * 3 / 4
+      - (file.contentBase64.endsWith("==") ? 2 : file.contentBase64.endsWith("=") ? 1 : 0);
+    if (!allowedExtensions.has(extension) || byteLength < 1 || byteLength > 4 * 1024 * 1024) {
+      throw new Error("Selected files must be supported and 4 MB or smaller each.");
+    }
+    totalBytes += byteLength;
+    if (totalBytes > 6 * 1024 * 1024) {
+      throw new Error("Selected files must be 6 MB or smaller in total.");
+    }
+    const binary = atob(file.contentBase64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    formData.append("files", new Blob([bytes]), file.name);
+  }
+
+  const response = await fetch(`${BACKEND_URL}/api/ai/extract-context-files`, {
+    method: "POST",
+    headers: { "X-Session-Token": sessionToken },
+    body: formData,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `File extraction returned ${response.status}.`);
+  if (typeof data.context !== "string" || !data.context.trim()) {
+    throw new Error("No readable text was found in the selected files.");
+  }
+  return data.context;
+}
+
+function combineAiContexts(...contexts) {
+  const combined = contexts.filter((context) => typeof context === "string" && context.trim()).join("\n\n");
+  if (combined.length > 24000) {
+    throw new Error("Selected file and email context is too large. Remove a source and try again.");
+  }
+  return combined;
+}
+
 async function searchGmailContext(query) {
   if (typeof query !== "string" || !query.trim() || query.length > 200) {
     throw new Error("Enter a Gmail search with 1 to 200 characters.");
@@ -1032,6 +1091,8 @@ async function generateGoogleSheetEdit(message, sender) {
   if (!sessionToken) throw new Error("Sign in to Exelidoc from the toolbar popup first.");
   const sourceUrl = getGoogleSheetUrl(spreadsheetId);
   const gmailContext = await getSelectedGmailContext(message.gmailSourceRefs);
+  const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
+  const context = combineAiContexts(gmailContext.context, fileContext);
   const sourceRefs = [
     { provider: "google", kind: "google_spreadsheet", id: spreadsheetId },
     ...gmailContext.sourceRefs,
@@ -1045,7 +1106,7 @@ async function generateGoogleSheetEdit(message, sender) {
     body: JSON.stringify({
       values: snapshot.values,
       instruction: message.instruction,
-      context: gmailContext.context,
+      context,
       source_url: sourceUrl,
       source_urls: [sourceUrl, ...gmailContext.sources.map((source) => source.url)],
       source_refs: sourceRefs,
@@ -1190,6 +1251,8 @@ async function generateGoogleSpreadsheet(message, sender) {
 
   const sourceUrl = getGoogleSheetUrl(spreadsheetId);
   const gmailContext = await getSelectedGmailContext(message.gmailSourceRefs);
+  const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
+  const context = combineAiContexts(gmailContext.context, fileContext);
   const sourceRefs = [
     ...(message.destination === "currentSpreadsheet"
       ? [{ provider: "google", kind: "google_spreadsheet", id: spreadsheetId }]
@@ -1204,7 +1267,7 @@ async function generateGoogleSpreadsheet(message, sender) {
     },
     body: JSON.stringify({
       instruction: message.instruction.trim(),
-      context: gmailContext.context,
+      context,
       source_url: sourceUrl,
       source_urls: [sourceUrl, ...gmailContext.sources.map((source) => source.url)],
       source_refs: sourceRefs,
@@ -1940,6 +2003,7 @@ async function generateGoogleSheetFormatting(message, sender) {
   const instruction = message.instruction.trim();
   if (instruction) {
     const sourceUrl = getGoogleSheetUrl(spreadsheetId);
+    const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
     const response = await fetch(`${BACKEND_URL}/api/ai/format-range`, {
       method: "POST",
       headers: {
@@ -1949,6 +2013,7 @@ async function generateGoogleSheetFormatting(message, sender) {
       body: JSON.stringify({
         values: snapshot.values,
         instruction,
+        context: fileContext,
         source_url: sourceUrl,
         source_urls: [sourceUrl],
         source_refs: [{ provider: "google", kind: "google_spreadsheet", id: spreadsheetId }],
@@ -2344,6 +2409,7 @@ async function generateGoogleDocsFormatting(message, sender) {
   if (instruction) {
     const { sessionToken } = await chrome.storage.local.get(["sessionToken"]);
     if (!sessionToken) throw new Error("no_session");
+    const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
     const sourceUrl = getGoogleSourceUrl(sender);
     const response = await fetch(`${BACKEND_URL}/api/ai/format-document`, {
       method: "POST",
@@ -2354,6 +2420,7 @@ async function generateGoogleDocsFormatting(message, sender) {
       body: JSON.stringify({
         paragraphs: paragraphs.map((paragraph) => paragraph.text),
         instruction,
+        context: fileContext,
         source_url: sourceUrl,
         source_urls: [sourceUrl],
         source_refs: [{ provider: "google", kind: "google_document", id: documentId }],
@@ -2462,6 +2529,8 @@ async function handleGoogleDocsAnalysis(message, sender) {
   }
   const originalText = getDocumentPlainText(document);
   const gmailContext = await getSelectedGmailContext(message.gmailSourceRefs);
+  const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
+  const context = combineAiContexts(gmailContext.context, fileContext);
   const sourceUrl = getGoogleSourceUrl(sender);
   const response = await fetch(`${BACKEND_URL}/api/ai/analyze-text`, {
     method: "POST",
@@ -2472,7 +2541,7 @@ async function handleGoogleDocsAnalysis(message, sender) {
     body: JSON.stringify({
       text: originalText,
       instruction: message.instruction,
-      context: gmailContext.context,
+      context,
       source_url: sourceUrl,
       source_urls: [sourceUrl, ...gmailContext.sources.map((source) => source.url)],
       source_refs: [
@@ -2670,6 +2739,8 @@ async function analyzeTextWithGmailContext(message, sender) {
   if (!sessionToken) return { ok: false, error: "no_session" };
 
   const gmailContext = await getSelectedGmailContext(message.gmailSourceRefs);
+  const fileContext = await getSelectedFileContext(message.contextFiles, sessionToken);
+  const context = combineAiContexts(gmailContext.context, fileContext);
   const currentGmailSource = getGmailSourceRef(sender);
   const sourceRefs = [
     ...gmailContext.sourceRefs,
@@ -2686,7 +2757,7 @@ async function analyzeTextWithGmailContext(message, sender) {
     body: JSON.stringify({
       text: message.text,
       instruction: message.instruction,
-      context: gmailContext.context,
+      context,
       source_url: getGoogleSourceUrl(sender),
       source_refs: sourceRefs,
       client: "chrome",

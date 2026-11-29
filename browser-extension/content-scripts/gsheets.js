@@ -108,6 +108,7 @@ function createSheetPanel() {
       <label for="exelidoc-sheet-instruction">What would you like to make or change?</label>
       <textarea id="exelidoc-sheet-instruction" maxlength="10000" placeholder="e.g. Create a monthly budget table, add totals, or update the selected cells"></textarea>
       <div class="exelidoc-gmail-source-picker-slot"></div>
+      <div class="exelidoc-file-context-picker-slot"></div>
       <button class="exelidoc-submit" type="button">Generate preview</button>
       <section class="exelidoc-sheet-preview" hidden>
         <pre class="exelidoc-sheet-changes"></pre>
@@ -131,6 +132,7 @@ function createSheetPanel() {
         <option value="newSpreadsheet">A new spreadsheet file</option>
       </select>
       <div class="exelidoc-gmail-source-picker-slot exelidoc-sheet-build-source-slot"></div>
+      <div class="exelidoc-file-context-picker-slot exelidoc-sheet-build-file-slot"></div>
       <button class="exelidoc-sheet-build-preview-button" type="button">Generate workbook preview</button>
       <section class="exelidoc-sheet-build-preview" hidden>
         <pre class="exelidoc-sheet-build-summary"></pre>
@@ -170,6 +172,7 @@ function createSheetPanel() {
       </div>
       <label for="exelidoc-sheet-format-instruction">Describe any other formatting</label>
       <textarea id="exelidoc-sheet-format-instruction" maxlength="2000" placeholder="e.g. Use a dark blue header with bold white text and center the headings"></textarea>
+      <div class="exelidoc-file-context-picker-slot exelidoc-sheet-format-file-slot"></div>
       <button class="exelidoc-sheet-format-preview-button" type="button">Preview formatting</button>
       <section class="exelidoc-sheet-format-preview" hidden>
         <pre class="exelidoc-sheet-format-changes"></pre>
@@ -226,6 +229,15 @@ function createSheetPanel() {
   );
   const buildGmailSourcePicker = window.ExelidocGmailSourcePicker.mount(
     panel.querySelector(".exelidoc-sheet-build-source-slot")
+  );
+  const fileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector("#exelidoc-sheet-edit-pane .exelidoc-file-context-picker-slot")
+  );
+  const buildFileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector(".exelidoc-sheet-build-file-slot")
+  );
+  const formatFileContextPicker = window.ExelidocFileContextPicker.mount(
+    panel.querySelector(".exelidoc-sheet-format-file-slot")
   );
   let sheetBuildProposal = null;
   const history = window.ExelidocHistory
@@ -287,6 +299,7 @@ function createSheetPanel() {
         destination: buildDestinationInput.value,
         instruction,
         gmailSourceRefs: buildGmailSourcePicker.getSelectedRefs(),
+        contextFiles: await buildFileContextPicker.getSelectedFiles(),
       });
       sheetBuildProposal = {
         spreadsheetId: response.spreadsheetId,
@@ -296,9 +309,12 @@ function createSheetPanel() {
         formulaCount: response.formulaCount,
       };
       renderSpreadsheetBuildProposal(sheetBuildProposal);
-      const selectedTitles = buildGmailSourcePicker.getSelectedTitles();
-      status.textContent = selectedTitles.length
-        ? `Review the new workbook preview. Included Gmail: ${selectedTitles.join("; ")}. Nothing has been created.`
+      const selectedSources = [
+        ...buildGmailSourcePicker.getSelectedTitles(),
+        ...buildFileContextPicker.getSelectedTitles(),
+      ];
+      status.textContent = selectedSources.length
+        ? `Review the new workbook preview. Included sources: ${selectedSources.join("; ")}. Nothing has been created.`
         : "Review the new workbook preview. Nothing has been created.";
       history.refresh();
     } catch (error) {
@@ -405,11 +421,15 @@ function createSheetPanel() {
         snapshot: sheetSnapshot,
         instruction,
         gmailSourceRefs: gmailSourcePicker.getSelectedRefs(),
+        contextFiles: await fileContextPicker.getSelectedFiles(),
       });
       renderProposal(response.data.correctedValues);
-      const selectedTitles = gmailSourcePicker.getSelectedTitles();
-      status.textContent = selectedTitles.length
-        ? `Review the proposed cell changes. Included Gmail: ${selectedTitles.join("; ")}. Nothing has been written.`
+      const selectedSources = [
+        ...gmailSourcePicker.getSelectedTitles(),
+        ...fileContextPicker.getSelectedTitles(),
+      ];
+      status.textContent = selectedSources.length
+        ? `Review the proposed cell changes. Included sources: ${selectedSources.join("; ")}. Nothing has been written.`
         : "Review the proposed cell changes. Nothing has been written.";
       history.refresh();
     } catch (error) {
@@ -484,6 +504,7 @@ function createSheetPanel() {
         snapshot: JSON.parse(JSON.stringify(sheetSnapshot)),
         instruction,
         options,
+        contextFiles: instruction ? await formatFileContextPicker.getSelectedFiles() : [],
       });
       sheetFormattingProposal = {
         snapshot: JSON.parse(JSON.stringify(sheetSnapshot)),
@@ -492,7 +513,10 @@ function createSheetPanel() {
         notes: response.notes || [],
       };
       renderFormattingProposal(sheetFormattingProposal);
-      status.textContent = "Review the formatting preview. Nothing has been written.";
+      const includedFiles = instruction ? formatFileContextPicker.getSelectedTitles() : [];
+      status.textContent = includedFiles.length
+        ? `Review the formatting preview. Included files: ${includedFiles.join("; ")}. Nothing has been written.`
+        : "Review the formatting preview. Nothing has been written.";
       if (instruction) history.refresh();
     } catch (error) {
       status.textContent = permissionMessage(error);
