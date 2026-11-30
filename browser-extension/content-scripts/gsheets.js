@@ -62,6 +62,24 @@ function setSheetPanelOpen(isOpen) {
   if (!sheetPanel) return;
   sheetPanel.style.display = isOpen ? "flex" : "none";
   sheetLauncher?.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) positionSheetPanel();
+}
+
+function positionSheetPanel() {
+  if (!sheetPanel || !sheetLauncher || sheetPanel.style.display === "none") return;
+  const launcherRect = sheetLauncher.getBoundingClientRect();
+  const margin = 12;
+  const gap = 10;
+  const top = launcherRect.bottom + gap;
+  const maxLeft = Math.max(margin, window.innerWidth - sheetPanel.offsetWidth - margin);
+  const left = Math.min(maxLeft, Math.max(margin, launcherRect.left));
+  const maxHeight = Math.max(80, window.innerHeight - top - margin);
+
+  sheetPanel.style.left = `${left}px`;
+  sheetPanel.style.top = `${top}px`;
+  sheetPanel.style.right = "auto";
+  sheetPanel.style.bottom = "auto";
+  sheetPanel.style.maxHeight = `${maxHeight}px`;
 }
 
 function getClampedSheetLauncherPosition(left, top) {
@@ -75,15 +93,17 @@ function getClampedSheetLauncherPosition(left, top) {
 }
 
 function applySavedSheetLauncherPosition() {
-  if (!sheetLauncher || !savedSheetLauncherPosition) return;
-  const position = getClampedSheetLauncherPosition(
-    savedSheetLauncherPosition.x * window.innerWidth,
-    savedSheetLauncherPosition.y * window.innerHeight,
-  );
-  sheetLauncher.style.left = `${position.left}px`;
-  sheetLauncher.style.top = `${position.top}px`;
-  sheetLauncher.style.right = "auto";
-  sheetLauncher.style.bottom = "auto";
+  if (sheetLauncher && savedSheetLauncherPosition) {
+    const position = getClampedSheetLauncherPosition(
+      savedSheetLauncherPosition.x * window.innerWidth,
+      savedSheetLauncherPosition.y * window.innerHeight,
+    );
+    sheetLauncher.style.left = `${position.left}px`;
+    sheetLauncher.style.top = `${position.top}px`;
+    sheetLauncher.style.right = "auto";
+    sheetLauncher.style.bottom = "auto";
+  }
+  positionSheetPanel();
 }
 
 function saveSheetLauncherPosition() {
@@ -135,6 +155,7 @@ function enableSheetLauncherDragging(button) {
     button.style.top = `${position.top}px`;
     button.style.right = "auto";
     button.style.bottom = "auto";
+    positionSheetPanel();
   });
   const finishDrag = (event) => {
     if (!launcherDrag || launcherDrag.pointerId !== event.pointerId) return;

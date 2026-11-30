@@ -630,6 +630,7 @@
   right: 10%;
   bottom: auto;
   left: auto;
+  padding: 4px 16px 4px 11px;
   cursor: grab;
   touch-action: none;
 }
@@ -640,7 +641,10 @@
 }
 
 .exelidoc-panel.docs-mode.exelidoc-sheet-panel {
-  bottom: 112px;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
 }
 
 .exelidoc-docs-launcher:hover {
