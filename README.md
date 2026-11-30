@@ -14,7 +14,11 @@ currently provides:
 - **Gmail:** search messages and find/open matching messages. After the one-time
   Google connection, the extension indexes Inbox messages locally every five
   minutes while the browser is running. It stores at most 20,000 body characters
-  per message. The index is not uploaded automatically.
+  per message. The index is not uploaded unless the user explicitly opts in to
+  account sync. After opt-in, the current index and later updates are synced to
+  the Exelidoc account and can be searched and used as context in the Office
+  add-in. Disconnecting Google keeps the server copy; users can delete it from
+  the extension popup.
 - **Google Docs:** analyze or preview an edit to the active plain-text document,
   or use the separate Formatting tab for quick styles and custom formatting
   instructions. Regular edits can apply restrained paragraph spacing, occasional
@@ -39,9 +43,11 @@ currently provides:
   extraction only when you request a preview; extracted text is then sent to
   Gemini as context. Files are not imported directly into the app.
 - **Accounts and history:** email-verified signup, password login/reset,
-  subscription management, account deletion, and shared question history.
-  History shows the user's question and safe source references, not source text
-  or AI responses.
+  subscription management, account deletion, and shared question history across
+  Chrome and Office. History stores the user's question and safe source
+  references, not AI responses. The Sheets launcher position is synced as an
+  account preference. Opted-in Gmail content is stored separately in the
+  account.
 
 The extension uses the production Render API URL in
 `browser-extension/background.js`. Running the API locally does not redirect the
@@ -63,8 +69,8 @@ the preview with important or production data.
 - `website/` is the static marketing site, privacy policy, and draft terms.
 - `backend/` is the Flask API. Render serves the Office task pane files from
   `office-addin/`.
-- Supabase stores account, history, quota, usage, rate-limit, and monthly
-  Gemini-budget records.
+- Supabase stores account, history, preferences, opt-in shared Gmail content,
+  quota, usage, rate-limit, and monthly Gemini-budget records.
 - Gemini is called server-side; provider credentials do not belong in the
   extension or website.
 - Stripe Checkout and the customer portal handle paid subscriptions. Stripe
@@ -188,13 +194,18 @@ every account's current 24-hour quota window.
 10. `migration_ai_monthly_budget.sql`
 11. `migration_ai_monthly_budget_alerts.sql`
 12. `migration_api_rate_limits.sql`
+13. `migration_add_shared_gmail.sql`
+
+The final migration also creates account storage for the synced Sheets launcher
+position preference.
 
 `migration_history_metadata_only.sql` clears previously stored history prompts
 and AI responses before enforcing metadata-only history. Review that data change
 before applying it. For the current existing production database, the two new
 operational migrations are `migration_ai_monthly_budget_alerts.sql` and
-`migration_api_rate_limits.sql`, provided the base budget and account/history
-migrations are already present.
+`migration_api_rate_limits.sql`, and shared Chrome/Office data requires
+`migration_add_shared_gmail.sql`. Apply only migrations that are not already
+present, after confirming the base budget and account/history migrations.
 
 The backend uses the Supabase **service-role** key server-side. Never place it
 in the extension or website. The SQL enables row-level security and restricts

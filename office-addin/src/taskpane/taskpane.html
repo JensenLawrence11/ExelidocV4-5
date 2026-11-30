@@ -2,75 +2,146 @@
 <html>
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Exelidoc</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <link rel="stylesheet" href="taskpane.css" />
 </head>
 <body>
   <div class="exelidoc-panel">
-    <div class="exelidoc-header">Exelidoc</div>
-    <div class="subtitle"></div>
+    <header class="exelidoc-header">
+      <img class="brand-mark" src="/assets/icon-64.png" alt="" />
+      <div>
+        <div class="brand-name">Exelidoc</div>
+        <div class="subtitle"></div>
+      </div>
+    </header>
 
-    <div id="settings">
+    <section class="card account-card">
+      <h1>Exelidoc account</h1>
       <div id="account-access">
+        <div class="auth-mode" role="tablist" aria-label="Account access">
+          <button id="sign-in-mode" type="button" role="tab" aria-selected="true">Sign in</button>
+          <button id="sign-up-mode" type="button" role="tab" aria-selected="false">Create account</button>
+        </div>
         <label for="account-email-input">Email address</label>
-        <input type="email" id="account-email-input" autocomplete="email" placeholder="you@example.com" />
+        <input type="email" id="account-email-input" autocomplete="email" placeholder="you@example.com" required />
         <label for="account-password-input">Password</label>
         <input type="password" id="account-password-input" minlength="8" maxlength="128" autocomplete="current-password" />
-        <button id="sign-in-btn">Sign in</button>
-        <button id="create-account-btn">Create account</button>
+        <button id="sign-in-btn" type="button">Sign in</button>
+        <button id="forgot-password-btn" class="text-button" type="button">Forgot password?</button>
+        <button id="create-account-btn" type="button">Create free account</button>
       </div>
+
       <div id="account-session" hidden>
-        <button id="sign-out-btn" class="secondary-button">Sign out</button>
-        <label for="new-password-input">Set or change password</label>
-        <input type="password" id="new-password-input" minlength="8" maxlength="128" autocomplete="new-password" placeholder="At least 8 characters" />
-        <button id="save-password-btn">Save password</button>
+        <p id="account-summary" class="account-note"></p>
+        <button id="sign-out-btn" class="secondary-button" type="button">Sign out</button>
+
+        <details id="plans-section" class="account-subsection">
+          <summary>Account and plans</summary>
+          <div class="subsection-content">
+            <p id="account-plan-status" class="account-note" role="status" aria-live="polite"></p>
+            <p class="account-note">Free includes 5 requests per 24 hours. Paid plan prices are shown securely at Stripe Checkout.</p>
+            <div id="checkout-options">
+              <button class="checkout-button" data-tier="monthly" type="button">Monthly · 10 requests per day</button>
+              <button class="checkout-button" data-tier="pro" type="button">Pro · 20 requests per day</button>
+              <button class="checkout-button" data-tier="enterprise" type="button">Enterprise · 50 requests per day</button>
+            </div>
+            <button id="manage-billing-btn" class="secondary-button" type="button" hidden>Manage subscription</button>
+            <p id="billing-status" class="account-note" role="status" aria-live="polite"></p>
+            <div id="billing-link"></div>
+          </div>
+        </details>
+
+        <details class="account-subsection">
+          <summary>Set or change password</summary>
+          <div class="subsection-content">
+            <label for="new-password-input">New password</label>
+            <input type="password" id="new-password-input" minlength="8" maxlength="128" autocomplete="new-password" placeholder="At least 8 characters" />
+            <button id="save-password-btn" class="secondary-button" type="button">Save password</button>
+            <p id="password-update-status" class="account-note" role="status" aria-live="polite"></p>
+          </div>
+        </details>
+
+        <details id="delete-account-section" class="account-subsection danger-section">
+          <summary>Delete account</summary>
+          <div class="subsection-content">
+            <p id="delete-account-note" class="account-note">Deleting your account permanently removes its Exelidoc history, preferences, and any shared Gmail data. Stripe may retain billing records.</p>
+            <label for="delete-password-input">Confirm password</label>
+            <input type="password" id="delete-password-input" autocomplete="current-password" />
+            <label for="delete-confirmation-input">Type DELETE to confirm</label>
+            <input type="text" id="delete-confirmation-input" autocomplete="off" />
+            <button id="delete-account-btn" class="danger-button" type="button">Permanently delete account</button>
+            <p id="delete-account-status" class="account-note" role="status" aria-live="polite"></p>
+          </div>
+        </details>
       </div>
-      <div id="account-status" role="status" aria-live="polite"></div>
-    </div>
+      <p id="account-status" class="account-note" role="status" aria-live="polite">Sign in or create an account to sync your history.</p>
+    </section>
 
-    <div id="text-mode">
-      <textarea id="instruction" placeholder="e.g. make this more formal, fix grammar... or write something new if nothing is selected"></textarea>
-      <div id="hint" class="exelidoc-hint">Select text to edit it, or leave nothing selected to generate new text.</div>
-      <button id="ask">Ask</button>
-    </div>
+    <details id="shared-gmail-section" class="card" hidden>
+      <summary>Shared Gmail context</summary>
+      <div class="subsection-content">
+        <p class="account-note">Search Gmail messages synced to your Exelidoc account. Selected messages are sent to Gemini only when you submit an AI request. Connect Google and enable Gmail sync in the Chrome extension.</p>
+        <label for="shared-gmail-search">Find matching emails</label>
+        <input id="shared-gmail-search" type="search" maxlength="200" placeholder="Search subject, sender, or message text" />
+        <button id="shared-gmail-search-btn" type="button">Search shared Gmail</button>
+        <div id="shared-gmail-results" aria-live="polite"></div>
+        <p id="shared-gmail-selection-status" class="account-note" role="status" aria-live="polite"></p>
+      </div>
+    </details>
 
-    <div id="range-mode" hidden>
+    <section id="text-mode" class="card tool-card">
+      <h2>Writing assistant</h2>
+      <textarea id="instruction" placeholder="e.g. Make this more formal, fix grammar, or write something new if nothing is selected"></textarea>
+      <div id="hint" class="account-note">Select text to edit it, or leave nothing selected to generate new text.</div>
+      <button id="ask" type="button">Ask</button>
+    </section>
+
+    <section id="range-mode" class="card tool-card" hidden>
+      <h2>Excel range assistant</h2>
       <label for="excel-instruction">What would you like to change?</label>
       <textarea id="excel-instruction" maxlength="10000" placeholder="e.g. Rename the headers, correct the Q2 forecast, or update the formulas in column D"></textarea>
-      <div class="exelidoc-hint">Select a range, describe the changes, and review the cell-by-cell preview. Nothing changes until you approve it. Formula changes need a separate confirmation.</div>
+      <div class="account-note">Select a range, describe the changes, and review the cell-by-cell preview. Nothing changes until you approve it. Formula changes need a separate confirmation.</div>
       <button id="edit-excel-range" type="button">Generate edit preview</button>
-    </div>
+    </section>
 
-    <section id="edit-preview" hidden>
+    <section id="edit-preview" class="card" hidden>
       <label id="edit-preview-label" for="edit-preview-text">Proposed changes</label>
       <textarea id="edit-preview-text" readonly></textarea>
       <label id="excel-formula-confirmation" hidden>
         <input id="confirm-excel-formulas" type="checkbox" />
         I reviewed and approve the formula changes shown above.
       </label>
-      <div class="exelidoc-preview-actions">
+      <div class="preview-actions">
         <button id="apply-edit" type="button">Apply reviewed changes</button>
         <button id="discard-edit" class="secondary-button" type="button">Discard</button>
       </div>
-      <div id="edit-preview-note" class="exelidoc-hint"></div>
+      <div id="edit-preview-note" class="account-note"></div>
     </section>
 
-    <button id="undo" hidden>Undo</button>
-    <div id="status"></div>
+    <button id="undo" class="secondary-button" type="button" hidden>Undo</button>
+    <div id="status" role="status" aria-live="polite"></div>
     <div id="notes"></div>
-    <details id="history-section">
-      <summary>History</summary>
-      <div class="history-content">
+
+    <details id="history-section" class="card">
+      <summary>Recent history</summary>
+      <div class="subsection-content history-content">
         <div class="history-heading">
-          <span class="exelidoc-hint">History shows only your questions. Source content and AI replies are not saved.</span>
-          <button id="refresh-history-btn" type="button" title="Refresh history" aria-label="Refresh history">↻</button>
+          <span class="account-note">History stores your questions and safe source references, not Gemini replies.</span>
+          <button id="refresh-history-btn" class="icon-button" type="button" title="Refresh history" aria-label="Refresh history">↻</button>
         </div>
         <div id="history-list" aria-live="polite"></div>
         <button id="load-more-history-btn" class="secondary-button" type="button" hidden>Load older</button>
         <button id="clear-history-btn" class="secondary-button" type="button">Clear history</button>
       </div>
     </details>
+
+    <nav class="legal-links" aria-label="Legal and support">
+      <a target="_blank" rel="noopener noreferrer" href="https://exelidoc.com/privacy.html">Privacy</a>
+      <a target="_blank" rel="noopener noreferrer" href="https://exelidoc.com/terms.html">Terms</a>
+      <a target="_blank" rel="noopener noreferrer" href="https://github.com/JensenLawrence11/ExelidocV4-5/issues">Support</a>
+    </nav>
   </div>
   <script src="taskpane.js"></script>
 </body>

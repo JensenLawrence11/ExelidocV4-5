@@ -68,6 +68,19 @@ class CorsExtensionOriginTests(unittest.TestCase):
 
         self.assertIn("DELETE", response.headers["Access-Control-Allow-Methods"])
 
+    def test_extension_preflight_allows_account_preference_updates(self):
+        with patch("app.Config.FRONTEND_ORIGINS", [self.extension_origin]):
+            response = create_app().test_client().options(
+                "/api/preferences/sheets-launcher",
+                headers={
+                    "Origin": self.extension_origin,
+                    "Access-Control-Request-Method": "PUT",
+                    "Access-Control-Request-Headers": "content-type,x-session-token",
+                },
+            )
+
+        self.assertIn("PUT", response.headers["Access-Control-Allow-Methods"])
+
     def test_configured_public_app_url_allows_checkout_preflight(self):
         with patch("app.Config.APP_PUBLIC_URL", "https://exelidoc.com"), patch(
             "app.Config.FRONTEND_ORIGINS", ["chrome-extension://test-extension"]

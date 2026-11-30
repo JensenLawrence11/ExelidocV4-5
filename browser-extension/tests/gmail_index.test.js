@@ -73,11 +73,16 @@ function createIndexedDb() {
   };
 }
 
-function createHarness({ paginate = false, existingAlarmPeriod = null } = {}) {
+function createHarness({
+  paginate = false,
+  existingAlarmPeriod = null,
+  sessionToken = null,
+} = {}) {
   let onMessage;
   let onStartup;
   let onAlarm;
   const data = { googleDataConnected: true };
+  if (sessionToken) data.sessionToken = sessionToken;
   const alarms = [];
   const requestedScopes = [];
   const requests = [];
@@ -150,6 +155,33 @@ function createHarness({ paginate = false, existingAlarmPeriod = null } = {}) {
     requests.push({ url: String(url), options });
     const parsedUrl = new URL(url);
     const pathname = parsedUrl.pathname;
+    if (pathname === "/api/google/gmail/status") {
+      return jsonResponse({
+        sync: { enabled: false, message_count: 0 },
+        account_id: "user-1",
+      });
+    }
+    if (pathname === "/api/google/gmail/consent") {
+      return jsonResponse({
+        sync: { enabled: true, message_count: 0 },
+        account_id: "user-1",
+      });
+    }
+    if (pathname === "/api/google/gmail/messages") {
+      return jsonResponse({ uploaded: 1, deleted: 0 });
+    }
+    if (pathname === "/api/preferences") {
+      return jsonResponse({
+        account_id: "user-1",
+        preferences: { sheets_launcher_position: { x: 0.25, y: 0.75 } },
+      });
+    }
+    if (pathname === "/api/preferences/sheets-launcher") {
+      return jsonResponse({ account_id: "user-1", preferences: {} });
+    }
+    if (pathname === "/api/google/gmail") {
+      return { ok: true, status: 204, json: async () => ({}) };
+    }
     if (pathname.endsWith("/users/me/profile")) return jsonResponse({ historyId: "100" });
     if (pathname.endsWith("/users/me/messages") && !parsedUrl.searchParams.has("format")) {
       if (paginate && parsedUrl.searchParams.get("pageToken") === "next") {
@@ -260,6 +292,56 @@ test("initial inbox scan paginates before marking the index ready", async () => 
     harness.indexedDB.databases.get("exelidoc-gmail-index").size,
     2
   );
+});
+
+test("Gmail account sync requires opt-in, migrates local messages, and survives Google disconnect", async () => {
+  const harness = createHarness({ sessionToken: "exelidoc-session" });
+  const scan = await harness.send({ type: "SCAN_GMAIL_NOW" });
+  assert.equal(scan.scan.status, "ready");
+
+  const enabled = await harness.send({ type: "ENABLE_GMAIL_ACCOUNT_SYNC" });
+  assert.equal(enabled.ok, true);
+  assert.equal(enabled.syncedCount, 1);
+  const consent = harness.requests.find(({ url }) => url.endsWith("/api/google/gmail/consent"));
+  assert.deepEqual(JSON.parse(consent.options.body), { enabled: true, acknowledged: true });
+  const upload = harness.requests.find(({ url }) => url.endsWith("/api/google/gmail/messages"));
+  const body = JSON.parse(upload.options.body);
+  assert.equal(body.messages.length, 1);
+  assert.match(body.messages[0].body, /budget report is attached/i);
+
+  const disconnected = await harness.send({ type: "DISCONNECT_GOOGLE_DATA" });
+  assert.equal(disconnected.ok, true);
+  assert.equal(harness.indexedDB.databases.has("exelidoc-gmail-index"), false);
+  assert.equal(harness.requests.some(({ url }) => url.endsWith("/api/google/gmail")), false);
+});
+
+test("user can delete Gmail content saved to the Exelidoc account", async () => {
+  const harness = createHarness({ sessionToken: "exelidoc-session" });
+  const result = await harness.send({ type: "DELETE_GMAIL_ACCOUNT_SYNC" });
+
+  assert.equal(result.ok, true);
+  assert.equal(harness.data.gmailCloudSyncEnabled, false);
+  assert.ok(harness.requests.some(({ url, options }) => (
+    url.endsWith("/api/google/gmail") && options.method === "DELETE"
+  )));
+});
+
+test("Sheets launcher preferences load and save through the signed-in account", async () => {
+  const harness = createHarness({ sessionToken: "exelidoc-session" });
+
+  const loaded = await harness.send({ type: "GET_ACCOUNT_PREFERENCES" });
+  assert.equal(loaded.accountId, "user-1");
+  assert.deepEqual(loaded.position, { x: 0.25, y: 0.75 });
+
+  const saved = await harness.send({
+    type: "SAVE_SHEETS_LAUNCHER_POSITION",
+    position: { x: 0.5, y: 0.4 },
+  });
+  assert.equal(saved.synced, true);
+  assert.equal(saved.accountId, "user-1");
+  const update = harness.requests.find(({ url }) => url.endsWith("/api/preferences/sheets-launcher"));
+  assert.equal(update.options.method, "PUT");
+  assert.deepEqual(JSON.parse(update.options.body), { position: { x: 0.5, y: 0.4 } });
 });
 
 test("scheduled alarm is restored after startup and disconnect deletes local index", async () => {

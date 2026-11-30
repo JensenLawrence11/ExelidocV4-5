@@ -22,6 +22,7 @@ from services.file_context_service import extract_context_files
 from services.history_service import save_conversation
 from services.user_service import has_access, log_ai_usage
 from services.monitoring_service import capture_exception
+from services.google_gmail_service import get_gmail_context
 from utils.auth_decorator import require_session, require_subscription
 from utils.rate_limit import RateLimit, rate_limited
 
@@ -63,14 +64,36 @@ def _save_history(action):
         capture_exception(error)
 
 
-def _get_request_context(data):
+def _get_request_context(data, user_id):
     context = data.get("context", "")
     if context is None:
-        return ""
+        context = ""
     if not isinstance(context, str):
         raise ValueError("Reference context must be text")
     if len(context) > MAX_CONTEXT_CHARS:
         raise ValueError("Reference context is too large")
+
+    gmail_refs = data.get("shared_gmail_refs", [])
+    if gmail_refs is None:
+        gmail_refs = []
+    if not isinstance(gmail_refs, list) or len(gmail_refs) > 10:
+        raise ValueError("Select no more than 10 shared Gmail messages.")
+    gmail_ids = []
+    for source_ref in gmail_refs:
+        if (
+            not isinstance(source_ref, dict)
+            or source_ref.get("provider") != "google"
+            or source_ref.get("kind") != "gmail_message"
+            or not isinstance(source_ref.get("id"), str)
+        ):
+            raise ValueError("A selected shared Gmail message could not be verified.")
+        if source_ref["id"] not in gmail_ids:
+            gmail_ids.append(source_ref["id"])
+    if gmail_ids:
+        gmail_context = get_gmail_context(user_id, gmail_ids)
+        context = "\n\n".join(part for part in (context, gmail_context) if part)
+        if len(context) > MAX_CONTEXT_CHARS:
+            raise ValueError("Selected Gmail and reference context is too large.")
     return context
 
 
@@ -99,7 +122,7 @@ def generate_text_route():
         return jsonify(error="No prompt provided"), 400
 
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -144,7 +167,7 @@ def analyze_text_route():
         return jsonify(error="No text provided"), 400
 
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -188,7 +211,7 @@ def analyze_range_route():
         return jsonify(error="Range values must be a 2D array"), 400
 
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -235,7 +258,7 @@ def edit_range_route():
         return jsonify(error="Enter an instruction for the spreadsheet edit"), 400
 
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -266,7 +289,7 @@ def generate_spreadsheet_route():
     if not isinstance(instruction, str) or not instruction.strip():
         return jsonify(error="Describe the spreadsheet you want to create"), 400
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -310,7 +333,7 @@ def format_range_route():
         return jsonify(error="Enter formatting instructions"), 400
 
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 
@@ -352,7 +375,7 @@ def format_document_route():
     if not isinstance(instruction, str) or not instruction.strip():
         return jsonify(error="Enter formatting instructions"), 400
     try:
-        context = _get_request_context(data)
+        context = _get_request_context(data, g.user["id"])
     except ValueError as error:
         return jsonify(error=str(error)), 400
 

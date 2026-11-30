@@ -196,6 +196,27 @@ label {
   color: var(--gray);
 }
 
+#gmail-cloud-sync-controls {
+  margin: 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid #D7DDEA;
+}
+
+.sync-consent-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0;
+  font: 11px/1.4 var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.sync-consent-label input {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+}
+
 .auth-mode {
   display: grid;
   grid-template-columns: 1fr 1fr;

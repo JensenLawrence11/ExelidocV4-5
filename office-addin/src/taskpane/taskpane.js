@@ -7,6 +7,8 @@ let currentHost = null;
 let preEditSnapshot = null;
 let pendingEdit = null;
 let historyOffset = 0;
+let authMode = "login";
+const selectedSharedGmail = new Map();
 
 Office.onReady((info) => {
   currentHost = info.host;
@@ -51,18 +53,35 @@ Office.onReady((info) => {
 });
 
 function setupSettingsUI() {
+  setOfficeAuthMode("login");
   const sessionToken = localStorage.getItem(SESSION_TOKEN_STORAGE_KEY) || "";
   setAccountConnected(Boolean(sessionToken), localStorage.getItem("exelidoc_account_email") || "");
 
   document.getElementById("sign-in-btn").addEventListener("click", () => submitOfficeAuth("login"));
   document.getElementById("create-account-btn").addEventListener("click", () => submitOfficeAuth("signup-free"));
+  document.getElementById("sign-in-mode").addEventListener("click", () => setOfficeAuthMode("login"));
+  document.getElementById("sign-up-mode").addEventListener("click", () => setOfficeAuthMode("signup-free"));
+  document.getElementById("forgot-password-btn").addEventListener("click", requestOfficePasswordReset);
   document.getElementById("sign-out-btn").addEventListener("click", () => {
     localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
     localStorage.removeItem("exelidoc_account_email");
+    document.getElementById("account-password-input").value = "";
+    document.getElementById("delete-password-input").value = "";
+    document.getElementById("delete-confirmation-input").value = "";
     setAccountConnected(false);
+    setAccountStatus("Signed out.");
     document.getElementById("history-list").textContent = "Sign in to view history.";
   });
   document.getElementById("save-password-btn").addEventListener("click", saveOfficePassword);
+  document.querySelectorAll(".checkout-button").forEach((button) => {
+    button.addEventListener("click", () => startOfficeCheckout(button));
+  });
+  document.getElementById("manage-billing-btn").addEventListener("click", openOfficeBillingPortal);
+  document.getElementById("delete-account-btn").addEventListener("click", deleteOfficeAccount);
+  document.getElementById("shared-gmail-search-btn").addEventListener("click", searchSharedGmail);
+  document.getElementById("shared-gmail-search").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") searchSharedGmail();
+  });
 
   document.getElementById("history-section").addEventListener("toggle", (event) => {
     if (event.currentTarget.open) loadHistory();
@@ -75,13 +94,58 @@ function setupSettingsUI() {
 function setAccountConnected(connected, email = "") {
   document.getElementById("account-access").hidden = connected;
   document.getElementById("account-session").hidden = !connected;
-  setAccountStatus(connected ? `Signed in${email ? ` as ${email}` : ""}.` : "Sign in or create an account to sync your history.");
+  document.getElementById("shared-gmail-section").hidden = !connected;
+  document.getElementById("history-section").hidden = !connected;
+  document.getElementById("account-summary").textContent = connected
+    ? `Signed in${email ? ` as ${email}` : ""}. Your account is shared with the Chrome extension.`
+    : "";
+  setAccountStatus(connected
+    ? "Account history and preferences are available across your signed-in apps."
+    : "Sign in or create an account to sync your history.");
+  if (connected) {
+    refreshSharedGmailSyncStatus();
+    refreshOfficeAccountStatus();
+  } else {
+    selectedSharedGmail.clear();
+    document.getElementById("shared-gmail-results").replaceChildren();
+    document.getElementById("shared-gmail-selection-status").textContent = "";
+  }
 }
 
-async function submitOfficeAuth(endpoint) {
+function setOfficeAuthMode(mode) {
+  authMode = mode;
+  const signingIn = mode === "login";
+  document.getElementById("sign-in-mode").setAttribute("aria-selected", String(signingIn));
+  document.getElementById("sign-up-mode").setAttribute("aria-selected", String(!signingIn));
+  document.getElementById("sign-in-btn").hidden = !signingIn;
+  document.getElementById("forgot-password-btn").hidden = !signingIn;
+  document.getElementById("create-account-btn").hidden = signingIn;
+  setAccountStatus(signingIn
+    ? "Sign in to sync your Exelidoc account across Office and Chrome."
+    : "Create a free account with at least 8 password characters.");
+}
+
+async function officeAccountRequest(path, options = {}) {
+  const sessionToken = getSessionToken();
+  if (!sessionToken) throw new Error("Sign in to your Exelidoc account first.");
+  const response = await fetch(`${BACKEND_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Session-Token": sessionToken,
+      ...(options.headers || {}),
+    },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  return data;
+}
+
+async function submitOfficeAuth(endpoint = authMode) {
   const emailInput = document.getElementById("account-email-input");
   const passwordInput = document.getElementById("account-password-input");
-  const button = document.getElementById(endpoint === "login" ? "sign-in-btn" : "create-account-btn");
+  const signingIn = endpoint === "login";
+  const button = document.getElementById(signingIn ? "sign-in-btn" : "create-account-btn");
   const email = emailInput.value.trim().toLowerCase();
   const password = passwordInput.value;
   if (!emailInput.validity.valid || !email) {
@@ -94,24 +158,57 @@ async function submitOfficeAuth(endpoint) {
   }
 
   button.disabled = true;
-  setAccountStatus(endpoint === "login" ? "Signing in..." : "Creating account...");
+  setAccountStatus(signingIn ? "Signing in..." : "Creating your account...");
   try {
     const response = await fetch(`${BACKEND_URL}/api/auth/${endpoint}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Could not sign in");
-    if (endpoint === "signup-free" && data.verification_required) {
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && !signingIn && data.verification_required) {
       setAccountStatus(data.message);
       return;
     }
-    if (!data.session_token) throw new Error(data.error || "Could not sign in");
+    if (!response.ok || !data.session_token) {
+      if (response.status === 409) {
+        setAccountStatus("An account already exists. Switch to Sign in.");
+        return;
+      }
+      throw new Error(data.error || (signingIn ? "Could not sign in." : "Could not create your account."));
+    }
     localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, data.session_token);
     localStorage.setItem("exelidoc_account_email", data.email);
     passwordInput.value = "";
     setAccountConnected(true, data.email);
+    historyOffset = 0;
+  } catch (error) {
+    setAccountStatus(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function requestOfficePasswordReset() {
+  const emailInput = document.getElementById("account-email-input");
+  const button = document.getElementById("forgot-password-btn");
+  const email = emailInput.value.trim().toLowerCase();
+  if (!emailInput.validity.valid || !email) {
+    setAccountStatus("Enter the email address for your account first.");
+    emailInput.focus();
+    return;
+  }
+  button.disabled = true;
+  setAccountStatus("Requesting a password reset...");
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/auth/request-password-reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not request a password reset.");
+    setAccountStatus(data.message || "If the account can be reset, an email with instructions will arrive shortly.");
   } catch (error) {
     setAccountStatus(error.message);
   } finally {
@@ -123,19 +220,131 @@ async function saveOfficePassword(event) {
   const button = event.currentTarget;
   const passwordInput = document.getElementById("new-password-input");
   const password = passwordInput.value;
+  const updateStatus = document.getElementById("password-update-status");
   if (!passwordInput.validity.valid || password.length < 8 || password.length > 128) {
-    setAccountStatus("Password must be between 8 and 128 characters.");
+    updateStatus.textContent = "Password must be between 8 and 128 characters.";
     return;
   }
   button.disabled = true;
-  setAccountStatus("Saving password...");
+  updateStatus.textContent = "Saving password...";
   try {
-    await callBackend("/api/auth/set-password", { password });
+    await officeAccountRequest("/api/auth/set-password", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    });
     passwordInput.value = "";
-    setAccountStatus("Password saved. Use it to sign into your account on other devices.");
+    updateStatus.textContent = "Password saved. Use it to sign into your account on other devices.";
+    refreshOfficeAccountStatus();
   } catch (error) {
-    setAccountStatus(error.message);
+    updateStatus.textContent = error.message;
   } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshOfficeAccountStatus() {
+  const status = document.getElementById("account-plan-status");
+  try {
+    const data = await officeAccountRequest("/api/auth/account");
+    const subscriptionStatus = String(data.subscription_status || "inactive").replaceAll("_", " ");
+    status.textContent = `Plan: ${data.tier}. Subscription: ${subscriptionStatus}.`;
+
+    const activeSubscription = ["active", "trialing", "past_due"].includes(data.subscription_status);
+    document.querySelectorAll(".checkout-button").forEach((button) => {
+      button.hidden = activeSubscription;
+    });
+    document.getElementById("manage-billing-btn").hidden = !data.has_billing_account;
+
+    const deleteNote = document.getElementById("delete-account-note");
+    const deleteButton = document.getElementById("delete-account-btn");
+    if (!data.has_password) {
+      deleteNote.textContent = "Set a password above before deleting your account.";
+      deleteButton.disabled = true;
+    } else if (data.can_delete) {
+      deleteNote.textContent = "Deleting your account permanently removes its Exelidoc history, preferences, and any shared Gmail data. Stripe may retain billing records.";
+      deleteButton.disabled = false;
+    } else {
+      deleteNote.textContent = "Cancel your paid subscription using Manage subscription. You can delete this account after Stripe confirms that the subscription has ended.";
+      deleteButton.disabled = true;
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function showBillingLink(url, label) {
+  const container = document.getElementById("billing-link");
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = label;
+  container.replaceChildren(link);
+}
+
+async function startOfficeCheckout(button) {
+  document.querySelectorAll(".checkout-button").forEach((item) => { item.disabled = true; });
+  document.getElementById("billing-link").replaceChildren();
+  document.getElementById("billing-status").textContent = "Preparing secure Stripe Checkout...";
+  try {
+    const data = await officeAccountRequest("/api/stripe/create-checkout-session", {
+      method: "POST",
+      body: JSON.stringify({ tier: button.dataset.tier }),
+    });
+    if (!data.url) throw new Error("Stripe did not return a checkout link.");
+    showBillingLink(data.url, "Continue to secure Stripe Checkout");
+    document.getElementById("billing-status").textContent = "Checkout is ready. It will open in a new tab.";
+  } catch (error) {
+    document.getElementById("billing-status").textContent = error.message;
+  } finally {
+    document.querySelectorAll(".checkout-button").forEach((item) => { item.disabled = false; });
+  }
+}
+
+async function openOfficeBillingPortal() {
+  const button = document.getElementById("manage-billing-btn");
+  button.disabled = true;
+  document.getElementById("billing-link").replaceChildren();
+  document.getElementById("billing-status").textContent = "Preparing secure billing management...";
+  try {
+    const data = await officeAccountRequest("/api/stripe/customer-portal", { method: "POST" });
+    if (!data.url) throw new Error("Stripe did not return a billing link.");
+    showBillingLink(data.url, "Open Stripe billing management");
+    document.getElementById("billing-status").textContent = "Billing management is ready.";
+  } catch (error) {
+    document.getElementById("billing-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteOfficeAccount() {
+  const password = document.getElementById("delete-password-input").value;
+  const confirmation = document.getElementById("delete-confirmation-input").value.trim();
+  const status = document.getElementById("delete-account-status");
+  const button = document.getElementById("delete-account-btn");
+  if (!password || confirmation !== "DELETE") {
+    status.textContent = 'Enter your password and type "DELETE" exactly to confirm.';
+    return;
+  }
+  if (!window.confirm("Permanently delete your Exelidoc account and its saved history? This cannot be undone.")) {
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Deleting your account...";
+  try {
+    await officeAccountRequest("/api/auth/account", {
+      method: "DELETE",
+      body: JSON.stringify({ password, confirmation }),
+    });
+    localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    localStorage.removeItem("exelidoc_account_email");
+    setAccountConnected(false);
+    status.textContent = "Your account was deleted.";
+    setAccountStatus("Your account was deleted and this Office add-in was signed out.");
+  } catch (error) {
+    status.textContent = error.message;
     button.disabled = false;
   }
 }
@@ -236,6 +445,12 @@ async function callBackend(path, payload) {
   const sessionToken = getSessionToken();
   if (!sessionToken) throw new Error("No saved session. Sign in once to remember this account.");
 
+  const isAiRequest = path.startsWith("/api/ai/");
+  const gmailRefs = isAiRequest ? Array.from(selectedSharedGmail.values()) : [];
+  const sourceRefs = [
+    ...(Array.isArray(payload.source_refs) ? payload.source_refs : []),
+    ...gmailRefs,
+  ];
   const res = await fetch(`${BACKEND_URL}${path}`, {
     method: "POST",
     headers: {
@@ -245,6 +460,10 @@ async function callBackend(path, payload) {
     body: JSON.stringify({
       ...payload,
       client: "office",
+      ...(isAiRequest ? {
+        shared_gmail_refs: gmailRefs,
+        source_refs: sourceRefs,
+      } : {}),
     }),
   });
 
@@ -257,6 +476,102 @@ async function callBackend(path, payload) {
   const result = await res.json();
   if (document.getElementById("history-section").open) loadHistory();
   return result;
+}
+
+async function refreshSharedGmailSyncStatus() {
+  const input = document.getElementById("shared-gmail-search");
+  const button = document.getElementById("shared-gmail-search-btn");
+  const status = document.getElementById("shared-gmail-selection-status");
+  const sessionToken = getSessionToken();
+  if (!sessionToken) return;
+  try {
+    const response = await fetch(`${BACKEND_URL}/api/google/gmail/status`, {
+      headers: { "X-Session-Token": sessionToken },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not check shared Gmail status.");
+    input.disabled = !data.sync?.enabled;
+    button.disabled = !data.sync?.enabled;
+    status.textContent = data.sync?.enabled
+      ? `${data.sync.message_count || 0} Gmail message(s) are available to this account.`
+      : "Enable Gmail account sync in the Chrome extension to search shared emails here.";
+  } catch (error) {
+    input.disabled = true;
+    button.disabled = true;
+    status.textContent = error.message;
+  }
+}
+
+async function searchSharedGmail() {
+  const queryInput = document.getElementById("shared-gmail-search");
+  const button = document.getElementById("shared-gmail-search-btn");
+  const results = document.getElementById("shared-gmail-results");
+  const status = document.getElementById("shared-gmail-selection-status");
+  const query = queryInput.value.trim();
+  if (!query) {
+    status.textContent = "Enter a search term.";
+    return;
+  }
+
+  button.disabled = true;
+  results.textContent = "Searching account-synced Gmail...";
+  try {
+    const params = new URLSearchParams({ q: query });
+    const response = await fetch(`${BACKEND_URL}/api/google/gmail/search?${params}`, {
+      headers: { "X-Session-Token": getSessionToken() },
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Could not search shared Gmail.");
+    selectedSharedGmail.clear();
+    results.replaceChildren();
+    const messages = data.messages || [];
+    if (!messages.length) {
+      results.textContent = "No shared Gmail messages matched.";
+    } else {
+      messages.forEach((message) => {
+        const row = document.createElement("article");
+        row.className = "shared-gmail-result";
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.addEventListener("change", () => {
+          const id = message.message_id;
+          if (checkbox.checked && selectedSharedGmail.size >= 10) {
+            checkbox.checked = false;
+            status.textContent = "Select no more than 10 Gmail messages.";
+            return;
+          }
+          if (checkbox.checked) {
+            selectedSharedGmail.set(id, {
+              provider: "google",
+              kind: "gmail_message",
+              id,
+            });
+          } else {
+            selectedSharedGmail.delete(id);
+          }
+          status.textContent = `${selectedSharedGmail.size} Gmail message(s) will be included with your next AI request.`;
+        });
+        const details = document.createElement("span");
+        const subject = document.createElement("strong");
+        subject.textContent = message.subject || "(no subject)";
+        const metadata = document.createElement("div");
+        metadata.textContent = `${message.sender || "Unknown sender"} · ${message.sent_at || "Unknown date"}`;
+        const snippet = document.createElement("div");
+        snippet.textContent = message.snippet || "";
+        details.append(subject, metadata, snippet);
+        label.append(checkbox, details);
+        row.appendChild(label);
+        results.appendChild(row);
+      });
+    }
+    status.textContent = "Select up to 10 messages. Their text is loaded for an AI request only when you submit it.";
+  } catch (error) {
+    results.textContent = "";
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ---------------------------------------------------------------------------

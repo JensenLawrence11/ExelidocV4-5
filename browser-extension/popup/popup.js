@@ -78,6 +78,63 @@ async function refreshGmailScanStatus() {
   }
 }
 
+function renderGmailCloudSyncStatus(sync) {
+  const consentLabel = document.getElementById("gmail-cloud-sync-consent-label");
+  const enableButton = document.getElementById("enable-gmail-cloud-sync-btn");
+  const deleteButton = document.getElementById("delete-gmail-cloud-sync-btn");
+  const consentCheckbox = document.getElementById("gmail-cloud-sync-consent");
+  const syncStatus = document.getElementById("gmail-cloud-sync-status");
+  const enabled = Boolean(sync?.enabled);
+
+  consentLabel.hidden = enabled;
+  enableButton.hidden = enabled;
+  deleteButton.hidden = !enabled;
+  consentCheckbox.checked = false;
+  enableButton.disabled = true;
+  if (!enabled) {
+    syncStatus.textContent = "Account Gmail sync is off. Your Gmail index remains local to Chrome.";
+    return;
+  }
+  syncStatus.textContent = `${Number(sync.message_count) || 0} Gmail message(s) are saved to this Exelidoc account and can be used in Office. Disconnecting Google will keep this saved copy.`;
+}
+
+function renderGmailCloudSyncProgress(state) {
+  if (!state) return;
+  const statusEl = document.getElementById("gmail-cloud-sync-status");
+  if (state.status === "syncing") {
+    statusEl.textContent = `Syncing Gmail messages to your Exelidoc account: ${state.syncedCount || 0} of ${state.totalCount || 0}.`;
+  } else if (state.status === "error") {
+    statusEl.textContent = `Gmail account sync failed: ${state.lastError || "Unknown error."}`;
+  } else if (state.status === "ready") {
+    statusEl.textContent = `${state.syncedCount || 0} Gmail message(s) are saved to this Exelidoc account and can be used in Office.`;
+  } else if (state.status === "disabled") {
+    renderGmailCloudSyncStatus({ enabled: false });
+  }
+}
+
+async function refreshGmailAccountSyncStatus() {
+  const syncStatus = document.getElementById("gmail-cloud-sync-status");
+  syncStatus.textContent = "Checking account sync status...";
+  try {
+    const result = await sendRuntimeMessage({ type: "GET_GMAIL_ACCOUNT_SYNC_STATUS" });
+    renderGmailCloudSyncStatus(result.sync);
+  } catch (error) {
+    syncStatus.textContent = error.message === "Sign in to Exelidoc before syncing Gmail to your account."
+      ? "Sign in to enable shared Gmail sync."
+      : error.message;
+  }
+}
+
+function updateGmailCloudSyncFromStorage(state) {
+  if (!state) return;
+  const enabled = state.status !== "disabled" && state.status !== "error";
+  if (state.status === "syncing" || state.status === "error") {
+    renderGmailCloudSyncProgress(state);
+  } else if (state.status === "ready" && enabled) {
+    renderGmailCloudSyncProgress(state);
+  }
+}
+
 function renderHistory(items, append = false) {
   if (!append) historyList.replaceChildren();
   const questions = items.filter((item) => typeof item.prompt === "string" && item.prompt.trim());
@@ -235,6 +292,9 @@ function setSignedIn(email) {
   status.textContent = email
     ? `Signed in as ${email}. Your account is remembered in this browser.`
     : "Create an account to use Exelidoc. Free accounts include 5 AI requests every 24 hours.";
+  if (email) {
+    refreshGmailAccountSyncStatus();
+  }
 }
 
 async function loadAccountStatus() {
@@ -255,7 +315,7 @@ async function loadAccountStatus() {
       deleteNote.textContent = "Set a password in the section above before deleting your account.";
       deleteButton.disabled = true;
     } else if (data.can_delete) {
-      deleteNote.textContent = "Deleting your account permanently removes its Exelidoc history and signs this browser out. Stripe may retain billing records.";
+      deleteNote.textContent = "Deleting your account permanently removes its Exelidoc history, preferences, and any shared Gmail data, then signs this browser out. Stripe may retain billing records.";
       deleteButton.disabled = false;
     } else {
       deleteNote.textContent = "Cancel your paid subscription using Manage subscription. You can delete this account after Stripe confirms that the subscription has ended.";
@@ -300,6 +360,9 @@ chrome.storage.onChanged?.addListener((changes, areaName) => {
   ) {
     refreshGmailScanStatus();
   }
+  if (areaName === "local" && changes.gmailCloudSyncState) {
+    updateGmailCloudSyncFromStorage(changes.gmailCloudSyncState.newValue);
+  }
 });
 
 document.getElementById("connect-google-btn").addEventListener("click", async (event) => {
@@ -329,9 +392,49 @@ document.getElementById("disconnect-google-btn").addEventListener("click", async
     document.getElementById("google-results").replaceChildren();
     document.getElementById("source-answer").textContent = "";
     updateAskSourcesButton();
-    googleStatus.textContent = "Google access was disconnected and the local inbox index was cleared. Remove Exelidoc from your Google account permissions to revoke the grant completely.";
+    googleStatus.textContent = "Google access was disconnected and the local inbox index was cleared. Any Gmail content already synced to your Exelidoc account is retained until you delete it. Remove Exelidoc from your Google account permissions to revoke the grant completely.";
   } catch (error) {
     googleStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("gmail-cloud-sync-consent").addEventListener("change", (event) => {
+  document.getElementById("enable-gmail-cloud-sync-btn").disabled = !event.currentTarget.checked;
+});
+
+document.getElementById("enable-gmail-cloud-sync-btn").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const syncStatus = document.getElementById("gmail-cloud-sync-status");
+  if (!document.getElementById("gmail-cloud-sync-consent").checked) return;
+  button.disabled = true;
+  syncStatus.textContent = "Saving your consent and migrating the local Gmail index...";
+  try {
+    const result = await sendRuntimeMessage({ type: "ENABLE_GMAIL_ACCOUNT_SYNC" });
+    renderGmailCloudSyncStatus({
+      enabled: true,
+      message_count: result.syncedCount,
+    });
+  } catch (error) {
+    syncStatus.textContent = error.message;
+    button.disabled = !document.getElementById("gmail-cloud-sync-consent").checked;
+  }
+});
+
+document.getElementById("delete-gmail-cloud-sync-btn").addEventListener("click", async (event) => {
+  if (!window.confirm(
+    "Delete the Gmail message content saved to your Exelidoc account and stop future syncing? Your local Chrome index and Google connection will remain.",
+  )) return;
+  const button = event.currentTarget;
+  const syncStatus = document.getElementById("gmail-cloud-sync-status");
+  button.disabled = true;
+  syncStatus.textContent = "Deleting account-synced Gmail content...";
+  try {
+    await sendRuntimeMessage({ type: "DELETE_GMAIL_ACCOUNT_SYNC" });
+    renderGmailCloudSyncStatus({ enabled: false });
+  } catch (error) {
+    syncStatus.textContent = error.message;
   } finally {
     button.disabled = false;
   }

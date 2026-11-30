@@ -59,9 +59,19 @@
       <button id="disconnect-google-btn" class="secondary-btn" type="button" hidden>Disconnect Google access</button>
       <p id="google-status" class="plans-note" role="status" aria-live="polite"></p>
       <p class="account-note">Connect Google once to use Gmail with Docs, Sheets, and drafts. Inbox indexing stays local; messages are sent to Gemini only when you ask it to use them.</p>
-      <p class="account-note">While Chrome is running, Exelidoc indexes your inbox every 5 minutes. Message text stays in this Chrome profile and is sent to Gemini only when you ask. Disconnecting Google clears the local index.</p>
+      <p class="account-note">While Chrome is running, Exelidoc indexes your inbox every 5 minutes. By default, message text stays in this Chrome profile and is sent to Gemini only when you ask.</p>
       <button id="scan-gmail-now-btn" class="secondary-btn" type="button" hidden>Scan inbox now</button>
       <p id="gmail-scan-status" class="plans-note" role="status" aria-live="polite"></p>
+      <div id="gmail-cloud-sync-controls">
+        <p class="account-note">Optional account sync uploads indexed email text to Exelidoc so the same account can search and use it in the Office add-in. The saved copy stays in your account if you disconnect Google.</p>
+        <label id="gmail-cloud-sync-consent-label" class="sync-consent-label">
+          <input id="gmail-cloud-sync-consent" type="checkbox" />
+          I agree to upload and store my indexed Gmail messages in my Exelidoc account.
+        </label>
+        <button id="enable-gmail-cloud-sync-btn" class="secondary-btn" type="button" disabled>Enable sync and migrate index</button>
+        <button id="delete-gmail-cloud-sync-btn" class="danger-btn" type="button" hidden>Delete shared Gmail data and stop syncing</button>
+        <p id="gmail-cloud-sync-status" class="plans-note" role="status" aria-live="polite"></p>
+      </div>
       <label for="google-search-input">Search query</label>
       <input id="google-search-input" type="search" maxlength="200" placeholder="Search email, Docs, Sheets, and Slides" />
       <button id="google-search-btn" type="button">Search connected sources</button>
@@ -77,7 +87,7 @@
         <h2>Recent history</h2>
         <button id="refresh-history-btn" type="button" aria-label="Refresh history" title="Refresh history">↻</button>
       </div>
-      <p class="plans-note">History shows only your questions. Safe source references are kept for follow-ups; source content and Gemini replies are not saved.</p>
+      <p class="plans-note">AI history keeps your questions and safe source references, not Gemini replies. Opted-in Gmail content is stored separately as your shared Gmail index.</p>
       <div id="history-list" aria-live="polite"></div>
       <button id="load-more-history-btn" class="secondary-btn" type="button" hidden>Load older</button>
       <button id="clear-history-btn" class="secondary-btn" type="button">Clear history</button>
@@ -85,7 +95,7 @@
 
     <section id="delete-account-section" hidden>
       <h2>Delete account</h2>
-      <p id="delete-account-note" class="account-note">Deleting your account permanently removes its Exelidoc history and signs this browser out. Stripe may retain billing records.</p>
+      <p id="delete-account-note" class="account-note">Deleting your account permanently removes its Exelidoc history, preferences, and any shared Gmail data, then signs this browser out. Stripe may retain billing records.</p>
       <label for="delete-password-input">Confirm password</label>
       <input type="password" id="delete-password-input" autocomplete="current-password" />
       <label for="delete-confirmation-input">Type DELETE to confirm</label>

@@ -16,6 +16,8 @@ from routes.ai import ai_bp
 from routes.stripe_routes import stripe_bp
 from routes.auth import auth_bp
 from routes.history import history_bp
+from routes.google_data import google_data_bp
+from routes.preferences import preferences_bp
 from services.monitoring_service import initialize_monitoring
 
 
@@ -76,7 +78,7 @@ def create_app():
         origin = request.headers.get("Origin")
         if origin and _is_allowed_origin(origin):
             response.headers["Access-Control-Allow-Origin"] = origin
-            response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Api-Key, X-Session-Token, Authorization"
             response.headers["Access-Control-Allow-Credentials"] = "true"
             response.headers["Vary"] = "Origin"
@@ -86,6 +88,8 @@ def create_app():
     app.register_blueprint(stripe_bp, url_prefix="/api/stripe")
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(history_bp, url_prefix="/api/history")
+    app.register_blueprint(google_data_bp, url_prefix="/api/google")
+    app.register_blueprint(preferences_bp, url_prefix="/api/preferences")
 
     @app.get("/api/health")
     def health():

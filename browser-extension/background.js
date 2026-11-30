@@ -20,10 +20,12 @@ const GOOGLE_SOURCE_CONTENT_LIMIT = 6000;
 const GOOGLE_SHEET_EDIT_MAX_CELLS = 2500;
 const GMAIL_INDEX_BODY_LIMIT = 20000;
 const GMAIL_INDEX_PAGE_SIZE = 100;
+const GMAIL_CLOUD_SYNC_BATCH_SIZE = 100;
 const GMAIL_SCAN_ALARM = "exelidoc-gmail-inbox-scan";
 const GMAIL_INDEX_DB_NAME = "exelidoc-gmail-index";
 const GMAIL_INDEX_DB_VERSION = 1;
 let gmailScanPromise = null;
+let gmailCloudSyncPromise = null;
 let gmailScanCancelled = false;
 
 function getDocsDocumentId(message, sender) {
@@ -261,6 +263,206 @@ async function readGmailIndexMessages() {
   }
 }
 
+async function accountApiRequest(path, method = "GET", body = null) {
+  const { sessionToken } = await chrome.storage.local.get(["sessionToken"]);
+  if (!sessionToken) throw new Error("Sign in to Exelidoc before syncing Gmail to your account.");
+  const response = await fetch(`${BACKEND_URL}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Session-Token": sessionToken,
+    },
+    ...(body === null ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || `Gmail account request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function getAccountPreferences() {
+  const { sessionToken } = await chrome.storage.local.get(["sessionToken"]);
+  if (!sessionToken) return { synced: false };
+  const result = await accountApiRequest("/api/preferences");
+  return {
+    synced: true,
+    accountId: result.account_id,
+    position: result.preferences?.sheets_launcher_position || null,
+  };
+}
+
+async function saveAccountSheetLauncherPosition(position) {
+  const { sessionToken } = await chrome.storage.local.get(["sessionToken"]);
+  if (!sessionToken) return { synced: false };
+  const result = await accountApiRequest(
+    "/api/preferences/sheets-launcher",
+    "PUT",
+    { position },
+  );
+  return { synced: true, accountId: result.account_id };
+}
+
+async function syncGmailAccountBatch(messages = [], deletedIds = []) {
+  const messageBatches = [];
+  for (let index = 0; index < messages.length; index += GMAIL_CLOUD_SYNC_BATCH_SIZE) {
+    messageBatches.push(messages.slice(index, index + GMAIL_CLOUD_SYNC_BATCH_SIZE));
+  }
+  const deleteBatches = [];
+  for (let index = 0; index < deletedIds.length; index += GMAIL_CLOUD_SYNC_BATCH_SIZE) {
+    deleteBatches.push(deletedIds.slice(index, index + GMAIL_CLOUD_SYNC_BATCH_SIZE));
+  }
+  if (!messageBatches.length && !deleteBatches.length) {
+    await accountApiRequest("/api/google/gmail/messages", "POST", {
+      messages: [],
+      deleted_ids: [],
+    });
+    return;
+  }
+  const batchCount = Math.max(messageBatches.length, deleteBatches.length);
+  for (let index = 0; index < batchCount; index += 1) {
+    await accountApiRequest("/api/google/gmail/messages", "POST", {
+      messages: messageBatches[index] || [],
+      deleted_ids: deleteBatches[index] || [],
+    });
+  }
+}
+
+function syncAllLocalGmailMessagesToAccount() {
+  if (gmailCloudSyncPromise) return gmailCloudSyncPromise;
+  gmailCloudSyncPromise = runFullGmailAccountSync()
+    .finally(() => {
+      gmailCloudSyncPromise = null;
+    });
+  return gmailCloudSyncPromise;
+}
+
+async function runFullGmailAccountSync() {
+  const messages = await readGmailIndexMessages();
+  await chrome.storage.local.set({
+    gmailCloudSyncState: {
+      status: "syncing",
+      syncedCount: 0,
+      totalCount: messages.length,
+      lastError: null,
+    },
+  });
+  try {
+    for (let index = 0; index < messages.length; index += GMAIL_CLOUD_SYNC_BATCH_SIZE) {
+      const batch = messages.slice(index, index + GMAIL_CLOUD_SYNC_BATCH_SIZE);
+      await syncGmailAccountBatch(batch);
+      await chrome.storage.local.set({
+        gmailCloudSyncState: {
+          status: "syncing",
+          syncedCount: index + batch.length,
+          totalCount: messages.length,
+          lastError: null,
+        },
+      });
+    }
+  } catch (error) {
+    await chrome.storage.local.set({
+      gmailCloudSyncState: {
+        status: "error",
+        syncedCount: 0,
+        totalCount: messages.length,
+        lastError: error.message,
+      },
+    });
+    throw error;
+  }
+  await chrome.storage.local.set({
+    gmailCloudSyncState: {
+      status: "ready",
+      syncedCount: messages.length,
+      totalCount: messages.length,
+      lastError: null,
+      lastSyncedAt: new Date().toISOString(),
+    },
+  });
+  return messages.length;
+}
+
+async function syncGmailDeltaToAccount(messages, deletedIds) {
+  const { gmailCloudSyncEnabled } = await chrome.storage.local.get(["gmailCloudSyncEnabled"]);
+  if (!gmailCloudSyncEnabled) return;
+  try {
+    await syncGmailAccountBatch(messages, deletedIds);
+    await chrome.storage.local.set({
+      gmailCloudSyncState: {
+        status: "ready",
+        lastError: null,
+        lastSyncedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    if (error.status === 403) {
+      await chrome.storage.local.set({ gmailCloudSyncEnabled: false });
+    }
+    await chrome.storage.local.set({
+      gmailCloudSyncState: { status: "error", lastError: error.message },
+    });
+    throw error;
+  }
+}
+
+async function getGmailAccountSyncStatus() {
+  const result = await accountApiRequest("/api/google/gmail/status");
+  const previous = await chrome.storage.local.get([
+    "gmailCloudSyncState",
+    "gmailCloudSyncAccountId",
+  ]);
+  const accountChanged = previous.gmailCloudSyncAccountId !== result.account_id;
+  await chrome.storage.local.set({
+    gmailCloudSyncEnabled: Boolean(result.sync?.enabled),
+    gmailCloudSyncAccountId: result.account_id || null,
+  });
+  if (
+    result.sync?.enabled
+    && (accountChanged || previous.gmailCloudSyncState?.status !== "ready")
+  ) {
+    const scan = await getGmailScanState();
+    if (scan.status === "ready") {
+      result.sync.message_count = await syncAllLocalGmailMessagesToAccount();
+    }
+  }
+  return { ...result.sync, account_id: result.account_id };
+}
+
+async function enableGmailAccountSync() {
+  const result = await accountApiRequest("/api/google/gmail/consent", "POST", {
+    enabled: true,
+    acknowledged: true,
+  });
+  await chrome.storage.local.set({
+    gmailCloudSyncEnabled: true,
+    gmailCloudSyncAccountId: result.account_id,
+  });
+  const scan = await getGmailScanState();
+  let syncedCount = 0;
+  if (scan.status === "ready") {
+    syncedCount = await syncAllLocalGmailMessagesToAccount();
+  }
+  return { sync: result.sync, syncedCount };
+}
+
+async function deleteGmailAccountSync() {
+  await accountApiRequest("/api/google/gmail", "DELETE");
+  await chrome.storage.local.set({
+    gmailCloudSyncEnabled: false,
+    gmailCloudSyncAccountId: null,
+    gmailCloudSyncState: {
+      status: "disabled",
+      syncedCount: 0,
+      totalCount: 0,
+      lastError: null,
+    },
+  });
+  return { ok: true };
+}
+
 async function clearGmailIndex() {
   if (typeof indexedDB === "undefined") return;
   await new Promise((resolve, reject) => {
@@ -488,11 +690,16 @@ async function syncGmailHistory(startHistoryId, accessToken) {
   const updateIds = Array.from(changedMessageIds)
     .filter((id) => !deletedMessageIds.has(id));
   const updatedMessages = await fetchGmailIndexBatch(updateIds, accessToken);
-  await deleteGmailIndexMessages(Array.from(deletedMessageIds));
-  await deleteGmailIndexMessages(
-    updateIds.filter((id) => !updatedMessages.some((message) => message.id === id))
-  );
+  const removedIds = [
+    ...deletedMessageIds,
+    ...updateIds.filter((id) => !updatedMessages.some((message) => message.id === id)),
+  ];
+  await deleteGmailIndexMessages(removedIds);
   await writeGmailIndexMessages(updatedMessages.map(getGmailIndexRecord));
+  await syncGmailDeltaToAccount(
+    updatedMessages.map(getGmailIndexRecord),
+    removedIds,
+  );
   return newestHistoryId;
 }
 
@@ -646,7 +853,9 @@ async function fullGmailInboxScan(accessToken, state) {
   const records = await fetchGmailIndexBatch(ids, accessToken);
   if (gmailScanCancelled) return state;
   await ensureGmailConnected();
-  await writeGmailIndexMessages(records.map(getGmailIndexRecord));
+  const indexedRecords = records.map(getGmailIndexRecord);
+  await writeGmailIndexMessages(indexedRecords);
+  await syncGmailDeltaToAccount(indexedRecords, []);
   const nextPageToken = page.nextPageToken || null;
   const updatedState = {
     ...state,
@@ -2890,6 +3099,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
       }
     );
+    return true;
+  }
+
+  if (message.type === "GET_GMAIL_ACCOUNT_SYNC_STATUS") {
+    getGmailAccountSyncStatus()
+      .then((sync) => sendResponse({ ok: true, sync }))
+      .catch((error) => {
+        console.error("Exelidoc Gmail: could not load account sync status", error.message);
+        sendResponse({ ok: false, error: error.message || "Could not load Gmail account sync status." });
+      });
+    return true;
+  }
+
+  if (message.type === "GET_ACCOUNT_PREFERENCES") {
+    getAccountPreferences()
+      .then((preferences) => sendResponse({ ok: true, ...preferences }))
+      .catch((error) => {
+        console.error("Exelidoc account: could not load preferences", error.message);
+        sendResponse({ ok: false, error: error.message || "Could not load account preferences." });
+      });
+    return true;
+  }
+
+  if (message.type === "SAVE_SHEETS_LAUNCHER_POSITION") {
+    saveAccountSheetLauncherPosition(message.position)
+      .then((preference) => sendResponse({ ok: true, ...preference }))
+      .catch((error) => {
+        console.error("Exelidoc account: could not save Sheets launcher position", error.message);
+        sendResponse({ ok: false, error: error.message || "Could not save Sheets launcher position." });
+      });
+    return true;
+  }
+
+  if (message.type === "ENABLE_GMAIL_ACCOUNT_SYNC") {
+    enableGmailAccountSync()
+      .then((result) => sendResponse({ ok: true, ...result }))
+      .catch((error) => {
+        console.error("Exelidoc Gmail: account sync enable failed", error.message);
+        sendResponse({ ok: false, error: error.message || "Could not enable Gmail account sync." });
+      });
+    return true;
+  }
+
+  if (message.type === "DELETE_GMAIL_ACCOUNT_SYNC") {
+    deleteGmailAccountSync()
+      .then((result) => sendResponse(result))
+      .catch((error) => {
+        console.error("Exelidoc Gmail: account sync deletion failed", error.message);
+        sendResponse({ ok: false, error: error.message || "Could not delete synced Gmail data." });
+      });
     return true;
   }
 

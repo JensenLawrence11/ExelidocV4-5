@@ -9,6 +9,32 @@ let launcherDrag = null;
 let suppressLauncherClick = false;
 const EXELIDOC_LOGO_URL = chrome.runtime.getURL("icons/favicon.ico");
 const SHEET_LAUNCHER_POSITION_KEY = "sheetLauncherPosition";
+const SHEET_LAUNCHER_ACCOUNT_KEY = "sheetLauncherAccountId";
+
+function isValidSheetLauncherPosition(position) {
+  return Boolean(
+    position
+    && Number.isFinite(position.x)
+    && Number.isFinite(position.y)
+    && position.x >= 0
+    && position.x <= 1
+    && position.y >= 0
+    && position.y <= 1
+  );
+}
+
+function storeSheetLauncherPosition(position, accountId = null) {
+  const values = { [SHEET_LAUNCHER_POSITION_KEY]: position };
+  if (accountId) values[SHEET_LAUNCHER_ACCOUNT_KEY] = accountId;
+  chrome.storage.local.set(values, () => {
+    if (chrome.runtime.lastError) {
+      console.error(
+        "Exelidoc Sheets: could not save launcher position",
+        chrome.runtime.lastError.message,
+      );
+    }
+  });
+}
 
 function getCurrentSpreadsheetId() {
   return window.location.pathname.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]+)/)?.[1] || null;
@@ -112,17 +138,63 @@ function saveSheetLauncherPosition() {
     x: rect.left / Math.max(window.innerWidth, 1),
     y: rect.top / Math.max(window.innerHeight, 1),
   };
-  chrome.storage.local.set(
-    { [SHEET_LAUNCHER_POSITION_KEY]: savedSheetLauncherPosition },
-    () => {
-      if (chrome.runtime.lastError) {
-        console.error(
-          "Exelidoc Sheets: could not save launcher position",
-          chrome.runtime.lastError.message,
-        );
+  storeSheetLauncherPosition(savedSheetLauncherPosition);
+  sendRuntimeMessage({
+    type: "SAVE_SHEETS_LAUNCHER_POSITION",
+    position: savedSheetLauncherPosition,
+  }).then((result) => {
+    if (result.synced && result.accountId) {
+      chrome.storage.local.set({ [SHEET_LAUNCHER_ACCOUNT_KEY]: result.accountId });
+    }
+  }).catch((error) => {
+    console.error("Exelidoc Sheets: could not sync launcher position", error.message);
+  });
+}
+
+function resetSheetLauncherPosition() {
+  savedSheetLauncherPosition = null;
+  if (sheetLauncher) {
+    sheetLauncher.style.left = "";
+    sheetLauncher.style.top = "";
+    sheetLauncher.style.right = "";
+    sheetLauncher.style.bottom = "";
+  }
+  positionSheetPanel();
+}
+
+async function loadAccountSheetLauncherPosition(stored) {
+  try {
+    const preference = await sendRuntimeMessage({ type: "GET_ACCOUNT_PREFERENCES" });
+    if (!preference.synced || !preference.accountId) return;
+
+    const previousAccountId = stored[SHEET_LAUNCHER_ACCOUNT_KEY] || null;
+    const localPosition = stored[SHEET_LAUNCHER_POSITION_KEY];
+    if (isValidSheetLauncherPosition(preference.position)) {
+      savedSheetLauncherPosition = preference.position;
+      applySavedSheetLauncherPosition();
+      storeSheetLauncherPosition(preference.position, preference.accountId);
+      return;
+    }
+
+    if (!previousAccountId && isValidSheetLauncherPosition(localPosition)) {
+      const saved = await sendRuntimeMessage({
+        type: "SAVE_SHEETS_LAUNCHER_POSITION",
+        position: localPosition,
+      });
+      if (saved.synced && saved.accountId) {
+        chrome.storage.local.set({ [SHEET_LAUNCHER_ACCOUNT_KEY]: saved.accountId });
       }
-    },
-  );
+      return;
+    }
+
+    if (previousAccountId && previousAccountId !== preference.accountId) {
+      chrome.storage.local.remove(SHEET_LAUNCHER_POSITION_KEY);
+      resetSheetLauncherPosition();
+    }
+    chrome.storage.local.set({ [SHEET_LAUNCHER_ACCOUNT_KEY]: preference.accountId });
+  } catch (error) {
+    console.error("Exelidoc Sheets: could not load account launcher preference", error.message);
+  }
 }
 
 function enableSheetLauncherDragging(button) {
@@ -208,28 +280,24 @@ function ensureSheetLauncher() {
   });
   document.body.appendChild(button);
   sheetLauncher = button;
-  chrome.storage.local.get([SHEET_LAUNCHER_POSITION_KEY], (stored) => {
-    if (chrome.runtime.lastError) {
-      console.error(
-        "Exelidoc Sheets: could not load launcher position",
-        chrome.runtime.lastError.message,
-      );
-      return;
+  chrome.storage.local.get(
+    [SHEET_LAUNCHER_POSITION_KEY, SHEET_LAUNCHER_ACCOUNT_KEY],
+    (stored) => {
+      if (chrome.runtime.lastError) {
+        console.error(
+          "Exelidoc Sheets: could not load launcher position",
+          chrome.runtime.lastError.message,
+        );
+        return;
+      }
+      const position = stored[SHEET_LAUNCHER_POSITION_KEY];
+      if (isValidSheetLauncherPosition(position)) {
+        savedSheetLauncherPosition = position;
+        applySavedSheetLauncherPosition();
+      }
+      loadAccountSheetLauncherPosition(stored);
     }
-    const position = stored[SHEET_LAUNCHER_POSITION_KEY];
-    if (
-      position
-      && Number.isFinite(position.x)
-      && Number.isFinite(position.y)
-      && position.x >= 0
-      && position.x <= 1
-      && position.y >= 0
-      && position.y <= 1
-    ) {
-      savedSheetLauncherPosition = position;
-      applySavedSheetLauncherPosition();
-    }
-  });
+  );
 }
 
 function createSheetPanel() {
