@@ -626,7 +626,17 @@
 }
 
 .exelidoc-docs-launcher.exelidoc-sheet-launcher {
-  bottom: 54px;
+  top: 62px;
+  right: 10%;
+  bottom: auto;
+  left: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.exelidoc-docs-launcher.exelidoc-sheet-launcher-dragging {
+  cursor: grabbing;
+  transform: none;
 }
 
 .exelidoc-panel.docs-mode.exelidoc-sheet-panel {
