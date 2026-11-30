@@ -17,8 +17,10 @@ currently provides:
   per message. The index is not uploaded automatically.
 - **Google Docs:** analyze or preview an edit to the active plain-text document,
   or use the separate Formatting tab for quick styles and custom formatting
-  instructions. Review formatting before applying it; formatting does not replace
-  document text. The Docs API flow does not support tables or embedded objects.
+  instructions. Regular edits can apply restrained paragraph spacing, occasional
+  bold emphasis, and simple bullets. Review edits before applying them; formatting
+  does not replace document text. The Docs API flow does not support tables or
+  embedded objects.
 - **Google Sheets:** use **Build** to create a complete multi-tab workbook
   without selecting cells, either as new tabs in the open spreadsheet or as a
   separate spreadsheet file. Generated formulas and content are previewed before
@@ -30,7 +32,8 @@ currently provides:
   when requested. Select the sources to include in a request; selected content
   is sent to the backend and Gemini only when you submit that request.
 - **Gmail drafts:** use selected email content as context and apply a reviewed
-  draft to the open message. Exelidoc does not send the email.
+  draft to the open message, with light paragraph, bold, and list formatting when
+  useful. Exelidoc does not send the email.
 - **Local file context:** select CSV, TSV, text, Markdown, JSON, Excel, Word, or
   PDF files to inform Gmail, Docs, or Sheets previews. Files are sent for text
   extraction only when you request a preview; extracted text is then sent to

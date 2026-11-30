@@ -60,7 +60,7 @@ function createExelidocPanel() {
       <button class="exelidoc-submit">Generate preview</button>
       <section class="exelidoc-docs-preview" hidden>
         <label for="exelidoc-docs-preview-text">Proposed full-document replacement</label>
-        <textarea class="exelidoc-docs-preview-text" readonly></textarea>
+        <div id="exelidoc-docs-preview-text" class="exelidoc-docs-preview-text" role="region" aria-label="Proposed full-document replacement"></div>
         <div class="exelidoc-docs-preview-actions">
           <button class="exelidoc-docs-apply" type="button">Apply to document</button>
           <button class="exelidoc-docs-discard" type="button">Discard</button>
@@ -357,8 +357,13 @@ function createExelidocPanel() {
         pendingPreview = {
           text: response.correctedText,
           revisionId: response.revisionId,
+          formatting: response.formatting,
         };
-        previewTextEl.value = response.correctedText;
+        window.ExelidocLightFormatPreview.render(
+          previewTextEl,
+          response.correctedText,
+          response.formatting,
+        );
         previewEl.hidden = false;
         const selectedTitles = gmailSourcePicker.getSelectedTitles();
         const includedSources = [...selectedTitles, ...fileContextPicker.getSelectedTitles()];
@@ -384,6 +389,7 @@ function createExelidocPanel() {
         type: "APPLY_GOOGLE_DOC_EDIT",
         documentId,
         text: pendingPreview.text,
+        formatting: pendingPreview.formatting,
         revisionId: pendingPreview.revisionId,
       },
       (response) => {
@@ -405,7 +411,7 @@ function createExelidocPanel() {
 
   discardEl.addEventListener("click", () => {
     pendingPreview = null;
-    previewTextEl.value = "";
+    window.ExelidocLightFormatPreview.render(previewTextEl, "", null);
     previewEl.hidden = true;
     statusEl.textContent = "Preview discarded. Your document was not changed.";
   });

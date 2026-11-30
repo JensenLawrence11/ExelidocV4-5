@@ -193,6 +193,7 @@ test("Docs analysis includes only selected Gmail context and source references",
   const analysis = harness.requests.find(({ url }) => url.endsWith("/api/ai/analyze-text"));
   const body = JSON.parse(analysis.options.body);
   assert.match(body.context, /The budget is approved/);
+  assert.equal(body.light_formatting, true);
   assert.deepEqual(body.source_refs, [
     { provider: "google", kind: "google_document", id: "doc-1" },
     { provider: "google", kind: "gmail_message", id: "message-1" },
@@ -248,6 +249,46 @@ test("apply requires the preview revision and writes with a revision guard", asy
   const write = harness.requests.find(({ url }) => url.includes(":batchUpdate"));
   assert.ok(write);
   assert.equal(JSON.parse(write.options.body).writeControl.requiredRevisionId, "rev-1");
+});
+
+test("apply sends lightweight text and paragraph formatting to Google Docs", async () => {
+  const harness = createHarness({
+    documents: [documentSnapshot("rev-1", "Original text\n")],
+  });
+  const result = await harness.send({
+    type: "APPLY_GOOGLE_DOC_EDIT",
+    documentId: "doc-1",
+    text: "Hello world.\nFirst item\n😀 item",
+    revisionId: "rev-1",
+    formatting: {
+      boldRanges: [{ start: 6, end: 11 }, { start: 24, end: 26 }],
+      blocks: [
+        { type: "paragraph", start: 0, end: 12 },
+        {
+          type: "list",
+          start: 13,
+          end: 31,
+          items: [{ start: 13, end: 23 }, { start: 24, end: 31 }],
+        },
+      ],
+    },
+  });
+
+  assert.equal(result.ok, true);
+  const write = harness.requests.find(({ url }) => url.includes(":batchUpdate"));
+  const requests = JSON.parse(write.options.body).requests;
+  assert.ok(requests.some(({ updateTextStyle }) => (
+    updateTextStyle?.range.startIndex === 25
+    && updateTextStyle.range.endIndex === 27
+    && updateTextStyle.textStyle.bold
+  )));
+  assert.ok(requests.some(({ createParagraphBullets }) => (
+    createParagraphBullets?.range.startIndex === 14
+    && createParagraphBullets.range.endIndex === 33
+  )));
+  assert.ok(requests.some(({ updateParagraphStyle }) => (
+    updateParagraphStyle?.paragraphStyle.spaceBelow.magnitude === 6
+  )));
 });
 
 test("apply stops when the document changed after preview generation", async () => {

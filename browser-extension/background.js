@@ -2486,7 +2486,7 @@ async function getGoogleDocument(documentId, accessToken) {
   return readGoogleApiResponse(response);
 }
 
-async function replaceGoogleDocumentText(document, text, accessToken) {
+async function replaceGoogleDocumentText(document, text, accessToken, formatting = null) {
   const endIndex = (document.body?.content || []).at(-1)?.endIndex;
   if (!Number.isInteger(endIndex)) {
     throw new Error("Google Docs did not return a writable document body.");
@@ -2498,6 +2498,56 @@ async function replaceGoogleDocumentText(document, text, accessToken) {
   }
   if (text) {
     requests.push({ insertText: { location: { index: 1 }, text } });
+  }
+  if (text && formatting && Array.isArray(formatting.blocks)) {
+    for (const range of formatting.boldRanges || []) {
+      if (
+        Number.isInteger(range.start)
+        && Number.isInteger(range.end)
+        && range.start >= 0
+        && range.end > range.start
+        && range.end <= text.length
+      ) {
+        requests.push({
+          updateTextStyle: {
+            range: { startIndex: range.start + 1, endIndex: range.end + 1 },
+            textStyle: { bold: true },
+            fields: "bold",
+          },
+        });
+      }
+    }
+    for (const block of formatting.blocks) {
+      if (
+        !Number.isInteger(block.start)
+        || !Number.isInteger(block.end)
+        || block.start < 0
+        || block.end <= block.start
+        || block.end > text.length
+      ) {
+        continue;
+      }
+      const range = {
+        startIndex: block.start + 1,
+        endIndex: Math.min(block.end + 2, text.length + 2),
+      };
+      if (block.type === "list") {
+        requests.push({
+          createParagraphBullets: {
+            range,
+            bulletPreset: "BULLET_DISC_CIRCLE_SQUARE",
+          },
+        });
+      } else if (block.type === "paragraph") {
+        requests.push({
+          updateParagraphStyle: {
+            range,
+            paragraphStyle: { spaceBelow: { magnitude: 6, unit: "PT" } },
+            fields: "spaceBelow",
+          },
+        });
+      }
+    }
   }
   if (!requests.length) return;
 
@@ -2549,6 +2599,7 @@ async function handleGoogleDocsAnalysis(message, sender) {
         ...gmailContext.sourceRefs,
       ],
       client: "chrome",
+      light_formatting: true,
     }),
   });
   const data = await response.json().catch(() => ({}));
@@ -2564,8 +2615,11 @@ async function handleGoogleDocsAnalysis(message, sender) {
   return {
     ok: true,
     data,
-    changed: correctedText !== originalText,
+    changed: correctedText !== originalText
+      || (Array.isArray(data.formatting?.boldRanges) && data.formatting.boldRanges.length > 0)
+      || data.formatting?.blocks?.some((block) => block.type === "list"),
     correctedText,
+    formatting: data.formatting,
     revisionId: document.revisionId,
   };
 }
@@ -2696,7 +2750,12 @@ async function applyGoogleDocumentEdit(message, sender) {
     throw new Error("The document changed after the preview. Generate a new preview before applying it.");
   }
 
-  const revisionId = await replaceGoogleDocumentText(document, message.text, accessToken);
+  const revisionId = await replaceGoogleDocumentText(
+    document,
+    message.text,
+    accessToken,
+    message.formatting,
+  );
   return { ok: true, previousText: getDocumentPlainText(document), revisionId };
 }
 
@@ -2761,6 +2820,7 @@ async function analyzeTextWithGmailContext(message, sender) {
       source_url: getGoogleSourceUrl(sender),
       source_refs: sourceRefs,
       client: "chrome",
+      light_formatting: true,
     }),
   });
   let data = {};

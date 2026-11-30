@@ -47,6 +47,7 @@
         "content-scripts/history-panel.js",
         "content-scripts/gmail-source-picker.js",
         "content-scripts/file-context-picker.js",
+        "content-scripts/light-format-preview.js",
         "content-scripts/gmail.js"
       ],
       "css": ["content-scripts/exelidoc-panel.css"],
@@ -58,6 +59,7 @@
         "content-scripts/history-panel.js",
         "content-scripts/gmail-source-picker.js",
         "content-scripts/file-context-picker.js",
+        "content-scripts/light-format-preview.js",
         "content-scripts/gdocs.js"
       ],
       "css": ["content-scripts/exelidoc-panel.css"],

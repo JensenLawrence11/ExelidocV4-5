@@ -127,13 +127,18 @@ def analyze_text_route():
     """
     Used by: Gmail/Google Docs content scripts, Word/Outlook task pane.
     Header: X-Api-Key: <user's key>
-    Body: { "text": "...", "instruction": "..." }  -- instruction optional
-    Returns: { "corrected": "...", "suggestions": [ ... ] }
+    Body: { "text": "...", "instruction": "...", "light_formatting": false }
+    Returns corrected text and suggestions; Chrome requests may include formatting metadata.
     """
     data = request.get_json(silent=True) or {}
     text = data.get("text", "")
     instruction = data.get("instruction") or ""
-    if not isinstance(text, str) or not isinstance(instruction, str):
+    light_formatting = data.get("light_formatting", False)
+    if (
+        not isinstance(text, str)
+        or not isinstance(instruction, str)
+        or not isinstance(light_formatting, bool)
+    ):
         return jsonify(error="Text and instruction must be text"), 400
     if not text.strip() and not instruction.strip():
         return jsonify(error="No text provided"), 400
@@ -144,7 +149,12 @@ def analyze_text_route():
         return jsonify(error=str(error)), 400
 
     try:
-        result = analyze_text(text, instruction, context=context or None)
+        result = analyze_text(
+            text,
+            instruction,
+            context=context or None,
+            light_formatting=light_formatting,
+        )
     except AIServiceError as error:
         return jsonify(error=str(error)), error.status_code
     error_response = _service_error_response(result)

@@ -343,6 +343,7 @@ test("Gmail draft analysis includes only explicitly selected email content", asy
   assert.equal(response.ok, true, response.error);
   const request = harness.requests.find(({ url }) => url.endsWith("/api/ai/analyze-text"));
   const body = JSON.parse(request.options.body);
+  assert.equal(body.light_formatting, true);
   assert.match(body.context, /Budget review email body/);
   assert.deepEqual(body.source_refs, [
     { provider: "google", kind: "gmail_message", id: "message-1" },

@@ -148,6 +148,21 @@ function setComposeText(box, value) {
   box.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+function setFormattedComposeContent(box, text, formatting) {
+  if (!box) {
+    return;
+  }
+  if (!window.ExelidocLightFormatPreview || !Array.isArray(formatting?.blocks)) {
+    setComposeText(box, text);
+    return;
+  }
+
+  box.focus();
+  window.ExelidocLightFormatPreview.render(box, text, formatting);
+  box.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+  box.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 function restoreComposeSnapshot(box, snapshot) {
   if (!box || !snapshot) return;
 
@@ -223,7 +238,7 @@ function createExelidocPanel() {
     <button class="exelidoc-submit">Ask</button>
     <section class="exelidoc-docs-preview" hidden>
       <label>Proposed email draft</label>
-      <textarea class="exelidoc-docs-preview-text" readonly></textarea>
+      <div class="exelidoc-docs-preview-text" role="region" aria-label="Proposed email draft"></div>
       <div class="exelidoc-docs-preview-actions">
         <button class="exelidoc-docs-apply" type="button">Apply to draft</button>
         <button class="exelidoc-docs-discard" type="button">Discard</button>
@@ -342,7 +357,11 @@ function createExelidocPanel() {
 
         const corrected = response.data.corrected;
 
-        if (!corrected || corrected === text) {
+        const formatting = response.data.formatting;
+        const hasEmphasisOrLists = (
+          Array.isArray(formatting?.boldRanges) && formatting.boldRanges.length > 0
+        ) || formatting?.blocks?.some((block) => block.type === "list");
+        if (!corrected || (corrected === text && !hasEmphasisOrLists)) {
           statusEl.textContent = "No changes suggested.";
           return;
         }
@@ -351,8 +370,13 @@ function createExelidocPanel() {
           box: requestedBox,
           originalSnapshot,
           correctedText: corrected,
+          formatting,
         };
-        previewTextEl.value = corrected;
+        window.ExelidocLightFormatPreview.render(
+          previewTextEl,
+          corrected,
+          formatting,
+        );
         previewEl.hidden = false;
         const selectedTitles = gmailSourcePicker.getSelectedTitles();
         const includedSources = [...selectedTitles, ...gmailFileContextPicker.getSelectedTitles()];
@@ -378,7 +402,11 @@ function createExelidocPanel() {
     }
 
     preEditSnapshot = pendingPreview.originalSnapshot;
-    setComposeText(pendingPreview.box, pendingPreview.correctedText);
+    setFormattedComposeContent(
+      pendingPreview.box,
+      pendingPreview.correctedText,
+      pendingPreview.formatting,
+    );
     pendingPreview = null;
     previewEl.hidden = true;
     undoEl.hidden = false;
@@ -387,7 +415,7 @@ function createExelidocPanel() {
 
   discardEl.addEventListener("click", () => {
     pendingPreview = null;
-    previewTextEl.value = "";
+    window.ExelidocLightFormatPreview.render(previewTextEl, "", null);
     previewEl.hidden = true;
     statusEl.textContent = "Preview discarded. Your draft was not changed.";
   });
