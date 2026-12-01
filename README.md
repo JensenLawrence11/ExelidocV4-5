@@ -66,7 +66,10 @@ the preview with important or production data.
 
 ### Website and backend
 
-- `website/` is the static marketing site, privacy policy, and draft terms.
+- `website/` is the static marketing site (home, install, privacy policy, draft
+  terms, and the Stripe return pages). It has no build step: `css/style.css` is
+  the shared design system, which mirrors the extension's navy and indigo look,
+  and `js/` holds the small scripts described under "Website" below.
 - `backend/` is the Flask API. Render serves the Office task pane files from
   `office-addin/`.
 - Supabase stores account, history, preferences, opt-in shared Gmail content,
@@ -74,7 +77,8 @@ the preview with important or production data.
 - Gemini is called server-side; provider credentials do not belong in the
   extension or website.
 - Stripe Checkout and the customer portal handle paid subscriptions. Stripe
-  webhooks update account plans.
+  webhooks update account plans. The website starts checkout and the portal for
+  a signed-in account; see "Website" below.
 
 ## Development setup
 
@@ -127,6 +131,50 @@ npm start
 The `start:excel`, `start:word`, `start:powerpoint`, and `start:outlook` scripts
 are also available. Sideloading and client-specific authentication are not
 certified production workflows.
+
+### Website
+
+Preview the static site from the repository root (any static file server works):
+
+```powershell
+python -m http.server 8000 --directory website
+```
+
+Then open `http://127.0.0.1:8000/`. Sign-in and checkout call the production API
+(`API_BASE` in `website/js/checkout.js` and `website/js/success.js`). The API
+accepts any `localhost`/`127.0.0.1` origin, so a local preview can reach it:
+signing in works with real accounts, and completing checkout would be a real
+live-mode purchase. Only the configured website origin (`APP_PUBLIC_URL` and
+`FRONTEND_ORIGINS`, for example `https://exelidoc.com` but not
+`https://www.exelidoc.com`) is allowed in production, so serve the site from
+that exact origin.
+
+How checkout works:
+
+1. A plan button on the home page opens an account dialog. The visitor signs in
+   with the Exelidoc email and password (or creates an account, which sends the
+   usual verification email) through `/api/auth/login` or `/api/auth/signup-free`.
+2. The page calls `/api/stripe/create-checkout-session` with the account's
+   `X-Session-Token` and the chosen tier, then redirects to the returned
+   `*.stripe.com` URL. The backend never accepts an email address from the
+   page, so a purchase cannot be attached to someone else's account. The
+   session token is kept in memory only and is never written to browser storage.
+3. "Manage subscription" opens the Stripe billing portal through
+   `/api/stripe/customer-portal` in the same way.
+4. Stripe returns to `success.html` (which confirms the plan) or `download.html`
+   (the cancel page). The backend builds these URLs in
+   `backend/services/stripe_service.py`, so keep both files at those paths.
+   `BILLING_RETURN_URL` should stay `https://<site>/index.html#plans`.
+
+Keep the `#features`, `#install`, and `#plans` anchors on `index.html`, the
+Google site verification `<meta>` tag, and `googlea1cd86eeec9c84b7.html`.
+
+Every page carries a strict `Content-Security-Policy` meta tag (scripts, styles,
+and fonts only from this site and Google Fonts; no inline scripts or inline
+`style=` attributes). If you change the API URL, update `connect-src` in
+`index.html` and `success.html` as well as the `API_BASE` constants. Framing
+protection (`frame-ancestors`/`X-Frame-Options`) cannot be set from a `<meta>`
+tag, so configure it as an HTTP header at the static host.
 
 ## Google OAuth verification and Chrome Web Store release
 

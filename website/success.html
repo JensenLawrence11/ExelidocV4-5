@@ -3,49 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://exelidocv4-5.onrender.com; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#101a31" />
   <title>Checkout status | Exelidoc</title>
-  <style>
-    :root { --ink: #0b0e10; --teal: #45d3cf; --paper: #f5f8f8; --muted: #657274; }
-    * { box-sizing: border-box; }
-    body { display: grid; min-height: 100vh; place-items: center; margin: 0; padding: 24px; background: var(--ink); color: var(--paper); font: 16px/1.6 "Segoe UI", Arial, sans-serif; }
-    main { width: min(100%, 560px); padding: 42px; border: 1px solid #465456; background: #20292a; }
-    .brand-logo { display: block; width: 68px; height: 68px; margin-bottom: 20px; object-fit: contain; }
-    .eyebrow { color: var(--teal); font: 12px Consolas, monospace; text-transform: uppercase; }
-    h1 { margin: 12px 0; font-size: 40px; line-height: 1.1; }
-    #message, .hint { color: #c7d1d1; }
-    .button { display: inline-flex; min-height: 46px; align-items: center; margin-top: 14px; padding: 0 18px; background: var(--teal); color: var(--ink); font-weight: 700; text-decoration: none; }
-    .site-status { margin: 28px 0 0; color: #9aa9a9; font-size: 12px; }
-    @media (max-width: 520px) { main { padding: 28px 22px; } h1 { font-size: 34px; } }
-  </style>
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="js/success.js" defer></script>
 </head>
-<body>
-  <main>
-    <img class="brand-logo" src="assets/brand-icon-128.png" alt="Exelidoc logo" />
+<body class="result-page">
+  <main class="result-card">
+    <img class="brand-mark" src="assets/brand-icon-128.png" width="60" height="60" alt="Exelidoc logo" />
     <span class="eyebrow">Stripe checkout</span>
-    <h1>Thanks. You're in.</h1>
-    <p id="message" role="status" aria-live="polite">Confirming your subscription...</p>
-    <p class="hint">Your Exelidoc extension session remains saved in your browser.</p>
-    <a class="button" href="index.html#plans">Back to Exelidoc</a>
-    <p class="site-status">Exelidoc may respond slowly because it relies on free-tier services and is still in development.</p>
+    <div class="result-icon" id="result-icon" data-state="pending" aria-hidden="true">
+      <div class="spinner"></div>
+      <svg class="icon s-ok" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2L18.5 8" /></svg>
+      <svg class="icon s-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8h.01" /></svg>
+    </div>
+    <h1 id="result-title">Confirming your subscription</h1>
+    <p class="message" id="message" role="status" aria-live="polite">Confirming your subscription...</p>
+
+    <div class="result-next" id="result-next" hidden>
+      <h2>What happens next</h2>
+      <ul>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2L18.5 8" /></svg>Open the Exelidoc extension. Your sign-in is still saved in your browser.</li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2L18.5 8" /></svg>Your new request limit applies across Gmail, Docs, Sheets and Slides.</li>
+        <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5.5 12.5 4.2 4.2L18.5 8" /></svg>Update payment details or cancel from Manage subscription, in the extension or on our website.</li>
+      </ul>
+    </div>
+
+    <div class="result-actions">
+      <a class="btn btn-primary" href="index.html">Back to Exelidoc</a>
+      <a class="btn btn-secondary" href="index.html#plans">View plans</a>
+    </div>
+    <p class="result-note">Exelidoc may respond slowly because it relies on free-tier services and is still in development.</p>
   </main>
-  <script>
-    const BACKEND_URL = "https://exelidocv4-5.onrender.com";
-    const sessionId = new URLSearchParams(window.location.search).get("session_id");
-    const message = document.getElementById("message");
-    if (sessionId) {
-      fetch(`${BACKEND_URL}/api/auth/key-for-session?session_id=${encodeURIComponent(sessionId)}`)
-        .then((response) => response.json())
-        .then((data) => {
-          if (data.email) {
-            message.textContent = `Subscription confirmed for ${data.email} (${data.tier} plan).`;
-          } else {
-            message.textContent = data.error || "Checkout returned, but subscription status could not be loaded.";
-          }
-        })
-        .catch(() => { message.textContent = "Could not reach Exelidoc to confirm your subscription. Check your account again shortly."; });
-    } else {
-      message.textContent = "No Stripe checkout session was included in this page address.";
-    }
-  </script>
 </body>
 </html>
