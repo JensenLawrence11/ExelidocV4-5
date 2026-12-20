@@ -141,12 +141,21 @@ def _extract_pdf(content):
         raise ValueError("The selected PDF is invalid or damaged.") from error
     return "\n".join(text)
 
+def _decode_text(content):
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return content.decode("utf-16")
+        except UnicodeDecodeError as error:
+            raise ValueError("The selected text file could not be decoded.") from error
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return content.decode("latin-1")  # never fails
 
 def _extract_text(extension, content):
-    try:
-        text = content.decode("utf-8-sig")
-    except UnicodeDecodeError as error:
-        raise ValueError("Text files must use UTF-8 encoding.") from error
+    text = _decode_text(content)
 
     if extension == ".json":
         try:
@@ -155,7 +164,13 @@ def _extract_text(extension, content):
             raise ValueError("The selected JSON file is invalid.") from error
         return json.dumps(parsed, ensure_ascii=False, indent=2)
     if extension in {".csv", ".tsv"}:
-        delimiter = "\t" if extension == ".tsv" else ","
+        if extension == ".tsv":
+            delimiter = "\t"
+        else:
+            try:
+                delimiter = csv.Sniffer().sniff(text[:4096], delimiters=",;\t|").delimiter
+            except csv.Error:
+                delimiter = ","
         rows = []
         output_chars = 0
         try:
@@ -171,7 +186,6 @@ def _extract_text(extension, content):
             raise ValueError("The selected delimited-text file is invalid.") from error
         return "\n".join(rows)
     return text
-
 
 def _extract_file_text(extension, content):
     if extension == ".docx":
